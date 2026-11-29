@@ -524,7 +524,18 @@ class ScreenshotTest {
     /** Every card the app can show reaches the AI's question context. */
     @Test
     fun questionsCarryEverythingTheAppKnows() {
-        val snap = withStormSmokeAndWater(snapshot())
+        // Foliage is only estimated from about five weeks before peak until the leaves are down, so
+        // give the snapshot a report of its own: the check then holds in any season.
+        val snap = withStormSmokeAndWater(snapshot()).let { s ->
+            val today = s.daily.first().date
+            s.copy(
+                foliage = app.northvane.core.model.FoliageReport(
+                    estimatedPeak = today.plusDays(3),
+                    shiftDays = 0,
+                    days = listOf(app.northvane.core.model.FoliageDay(today, app.northvane.core.model.FoliageStage.NEAR_PEAK, 80)),
+                ),
+            )
+        }
         val settings = state(snap).settings.copy(laundryOutSince = null)
         val now = kotlin.time.Clock.System.now()
         val extras = app.northvane.weather.ui.AiContext.extras(snap, settings, null, emptyList(), snap.latitude ?: location.latitude, now)
