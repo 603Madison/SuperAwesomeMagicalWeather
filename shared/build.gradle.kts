@@ -12,7 +12,12 @@ plugins {
 kotlin {
     android {
         namespace = "app.northvane.shared"
-        compileSdk = 37
+        // Compose 1.13 (BOM 2026.11) needs API 37.1 or later.
+        compileSdk {
+            version = release(37) {
+                minorApiLevel = 2
+            }
+        }
         minSdk = 26
         androidResources { enable = true }
     }

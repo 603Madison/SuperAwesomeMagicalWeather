@@ -5,6 +5,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- Libraries up to date: Android Gradle Plugin 9.5.3 and Gradle 9.9.3, Compose (BOM 2026.11.01), lifecycle 2.11.1, Wear Compose 1.7.2, MapLibre 13.8.0 (the radar map), Ktor 3.6.2, kotlinx-serialization 1.13.0, kotlinx-io 0.9.3, and Anthropic's SDK 3.14.0 with Jackson 2.23.0 (Ask with Claude). GitHub Actions on their current major versions.
+
 ## [2.4.1] - 2026-11-22
 
 Security updates.

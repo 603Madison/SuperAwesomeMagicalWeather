@@ -24,8 +24,12 @@ val keystorePath = signingValue("storeFile", "RELEASE_KEYSTORE_FILE")
 
 android {
     namespace = "app.northvane.mini"
-    compileSdk = 37
-
+    // Compose 1.13 (BOM 2026.11) needs API 37.1 or later.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
     defaultConfig {
         applicationId = "app.northvane.mini"
         minSdk = 26
