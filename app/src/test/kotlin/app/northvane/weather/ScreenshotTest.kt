@@ -531,7 +531,9 @@ class ScreenshotTest {
         val q = app.northvane.core.ai.AiPrompts.question("How muddy are the trails?", snap, "Portland, ME", settings.units, now, location.longitude, extras)
         File("build/outputs/ai_question_context.txt").apply { parentFile.mkdirs() }.writeText(q.system + "\n\n" + q.user)
         listOf("Hourly", "Daily:", "Storm:", "Wildfire smoke", "River:", "Tides", "Air quality now", "UV index", "Pollen:", "Sun today",
-            "Clothes drying", "Fall foliage", "headline")
+            "Clothes drying", "headline")
+            // Foliage is only estimated from about five weeks before its peak until the leaves are down.
+            .plus(if (snap.foliage?.today != null) listOf("Fall foliage") else emptyList())
             .forEach { assertTrue(it in q.user, "missing \"$it\"") }
         assertTrue("trail mud" in q.system && "never say the app doesn't track" in q.system)
     }
