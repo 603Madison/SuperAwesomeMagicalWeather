@@ -120,7 +120,7 @@ private object Tiles {
         true
     }
 
-    fun done(url: String, image: ImageBitmap?, settled: Boolean) = synchronized(this) {
+    fun done(url: String, image: ImageBitmap?, settled: Boolean): Unit = synchronized(this) {
         loading -= url
         if (!settled) {
             failedAt[url] = System.currentTimeMillis()

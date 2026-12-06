@@ -12,7 +12,11 @@ plugins {
 kotlin {
     android {
         namespace = "app.northvane.shared"
-        compileSdk = 37
+        compileSdk {
+            version = release(37) {
+                minorApiLevel = 2
+            }
+        }
         minSdk = 26
         androidResources { enable = true }
     }

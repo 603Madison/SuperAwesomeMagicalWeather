@@ -24,7 +24,11 @@ val keystorePath = signingValue("storeFile", "RELEASE_KEYSTORE_FILE")
 
 android {
     namespace = "app.northvane.wear"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         applicationId = "app.northvane.wear"

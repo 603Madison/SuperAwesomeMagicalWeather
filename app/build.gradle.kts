@@ -24,14 +24,18 @@ android {
     lint { checkDependencies = true }
 
     namespace = "app.northvane.weather"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         applicationId = "app.northvane.weather"
         minSdk = 26
         targetSdk = 37
-        versionCode = 33
-        versionName = "2.4.1"
+        versionCode = 34
+        versionName = "2.4.2"
     }
 
     signingConfigs {

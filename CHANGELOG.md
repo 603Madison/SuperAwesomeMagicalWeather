@@ -5,6 +5,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.4.2] - 2026-12-06
+
+Everything up to date underneath; nothing you'll see changes.
+
+### Changed
+- Libraries and build tools are on their current versions: Kotlin 2.5, Compose Multiplatform 1.13, Android Gradle Plugin 9.5.3, Compose (BOM 2026.12.00), lifecycle 2.11.1, Ktor 3.6.2, kotlinx.serialization 1.13, MapLibre 13.8, the Anthropic SDK 3.17 (for the AI briefing) and the Wear OS libraries 1.7.2; Gradle 9.9.3.
+- The F-Droid repository's build tools (fdroidserver 2.4.6 and its dependencies) and the GitHub Actions the releases use are current.
+
 ## [2.4.1] - 2026-12-06
 
 Security fixes underneath; nothing you'll see changes.
