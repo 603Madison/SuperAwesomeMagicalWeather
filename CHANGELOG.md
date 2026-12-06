@@ -5,6 +5,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.4.1] - 2026-12-06
+
+Security fixes underneath; nothing you'll see changes.
+
+### Security
+- The AI briefing's libraries are raised to releases with their security fixes: Jackson 2.21.8 (from 2.19.4, which has 16 known vulnerabilities, among them CVE-2026-54514 and CVE-2026-77310, server-side request forgery through eager DNS lookups, and CVE-2026-54512/-54513, bypasses of polymorphic type validation) and OpenTelemetry 1.68.0 (from 1.62.0, CVE-2026-118259, slow parsing of a crafted tracestate header). Both come in through the Anthropic SDK, in the phone and Linux apps; Mini and the watch app don't include it.
+
 ## [2.4.0] - 2026-11-11
 
 SuperAwesomeMagicalWeather for Linux.

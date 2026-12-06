@@ -1,0 +1,1 @@
+Security fixes: the libraries under the AI briefing (Jackson, OpenTelemetry) are raised to releases with their fixes. Nothing you'll see changes.
