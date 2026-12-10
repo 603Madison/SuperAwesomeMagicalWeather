@@ -17,7 +17,7 @@ robolectric = "4.18.1"
 anthropic = "3.17.0"
 # The Anthropic SDK brings Jackson 2.19 and OpenTelemetry 1.62, which have known vulnerabilities:
 # these floors raise them to releases with the fixes.
-jackson = "2.21.8"
+jackson = "2.23.0"
 opentelemetry = "1.68.0"
 zxing = "3.5.4"
 datetime = "0.8.0"
