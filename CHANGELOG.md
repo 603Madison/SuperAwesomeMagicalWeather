@@ -5,6 +5,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.4.3] - 2026-12-16
+
+Libraries brought up to date; nothing you'll see changes.
+
+### Changed
+- The AI briefing's libraries: the Anthropic SDK 3.22, Jackson 2.23.1 and OpenTelemetry 1.69.0 (the last two are the security floors under the SDK, raised to their newest releases).
+
 ## [2.4.2] - 2026-12-06
 
 Everything up to date underneath; nothing you'll see changes.
