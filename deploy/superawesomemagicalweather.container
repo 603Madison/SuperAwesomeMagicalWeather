@@ -1,0 +1,48 @@
+# A Podman Quadlet: the weather server as a systemd service (it shows in Cockpit's Podman and Services pages).
+#
+#   Rootless: copy to ~/.config/containers/systemd/, then
+#     systemctl --user daemon-reload && systemctl --user start superawesomemagicalweather
+#     loginctl enable-linger $USER     (keeps it running when you're logged out)
+#   System-wide: copy to /etc/containers/systemd/, then
+#     sudo systemctl daemon-reload && sudo systemctl start superawesomemagicalweather
+#
+# Nothing secret is needed to run it: the server has no accounts and stores no visitor data.
+
+[Unit]
+Description=SuperAwesomeMagicalWeather server
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+Image=ghcr.io/603madison/superawesomemagicalweather:latest
+ContainerName=superawesomemagicalweather
+# Behind a reverse proxy (with SAMW_TRUST_PROXY), publish on this machine only, so nobody on the
+# network can reach it around the proxy: PublishPort=127.0.0.1:8085:8080
+PublishPort=8085:8080
+# A named volume; or a folder, e.g. Volume=%h/superawesomemagicalweather:/data:Z — with a folder
+# mount under rootless Podman, let the server's user own it first:
+#   podman unshare chown 1000:1000 ~/superawesomemagicalweather
+Volume=superawesomemagicalweather-data:/data:Z
+# Keep the container's user mapped to yours (rootless), so the volume stays writable.
+UserNS=keep-id:uid=1000,gid=1000
+Environment=TZ=America/New_York
+# Behind an HTTPS reverse proxy (Caddy, nginx, Traefik): publish on this machine only (above),
+# point the proxy at http://127.0.0.1:8085, then:
+# Environment=SAMW_PUBLIC_URL=https://weather.example.com
+# Environment=SAMW_TRUST_PROXY=true
+# The same optional sources the mobile app offers, if you have keys (README › Sources):
+# Environment=SAMW_OWM_KEY=...
+# Environment=SAMW_AIRNOW_KEY=...
+# Better in a file only you can read, when you add keys:
+# EnvironmentFile=%h/.config/superawesomemagicalweather.env
+AutoUpdate=registry
+HealthCmd=wget -qO /dev/null http://127.0.0.1:8080/api/health || exit 1
+HealthInterval=30s
+HealthStartPeriod=60s
+
+[Service]
+Restart=always
+TimeoutStartSec=120
+
+[Install]
+WantedBy=default.target

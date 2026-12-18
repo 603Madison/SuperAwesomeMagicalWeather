@@ -1,0 +1,35 @@
+# SuperAwesomeMagicalWeather server: `podman compose up -d` (or `docker compose up -d`).
+# It keeps nothing about its visitors: no accounts, no data (docs/server-api.md). Units, theme and
+# saved places live in each browser's localStorage. The ./data volume only holds a scratch space
+# the server may use for upstream caches; you can back nothing up and lose nothing.
+services:
+  superawesomemagicalweather:
+    image: ghcr.io/603madison/superawesomemagicalweather:latest
+    # ...or build it from the repository root:
+    #   podman build -t superawesomemagicalweather .
+    #   (then replace `image:` with `pull_policy: never`)
+    container_name: superawesomemagicalweather
+    restart: unless-stopped
+    ports:
+      # Behind a reverse proxy (with SAMW_TRUST_PROXY), publish it on this machine only, so nobody
+      # on the network can reach it around the proxy: "127.0.0.1:8085:8080".
+      - "8085:8080"
+    volumes:
+      # :Z relabels the folder for SELinux (Fedora, RHEL); harmless elsewhere.
+      - ./data:/data:Z
+    environment:
+      # Behind an HTTPS reverse proxy (Caddy, nginx, Traefik): publish the port on this machine
+      # only (above), point the proxy at http://127.0.0.1:8085, then set the address people use
+      # and trust the proxy's X-Forwarded-* headers.
+      # SAMW_PUBLIC_URL: https://weather.example.com
+      # SAMW_TRUST_PROXY: "true"
+      # Optional keyless-parity upgrades, the same services the mobile app offers (README › Sources):
+      # SAMW_OWM_KEY:            # OpenWeatherMap: coverage outside the NWS grid
+      # SAMW_AIRNOW_KEY:         # AirNow: preferred over the Open-Meteo CAMS air-quality model
+      # The server's time: only affects log timestamps.
+      TZ: America/New_York
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1:8080/api/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s

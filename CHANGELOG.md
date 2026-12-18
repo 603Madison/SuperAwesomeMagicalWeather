@@ -5,6 +5,17 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **SuperAwesomeMagicalWeather server and web app**: your own weather server with the phone app's
+  look in a browser, packaged as a podman (or Docker) image (`Containerfile`, `deploy/`). The
+  server (`server/`) speaks to the same keyless sources as the apps — NWS forecasts, observations
+  and alerts, Open-Meteo geocoding, 15-minute nowcast and air quality, EPA AirNow with a key, SWPC
+  aurora and IEM radar tiles — and serves the web app with no accounts and no stored visitor data:
+  units, theme and saved places stay in your browser. The web app (`web/`, React + Lexend) has the
+  Today screen with its hero card, headline and wear line, the radar with its frame player, the
+  Outlook tab's air, UV and aurora, and the Alerts tab, in the app's brand colors, light and dark,
+  turning red under warnings. See server/README.md and docs/server-api.md.
+
 ## [2.4.3] - 2026-12-16
 
 Libraries brought up to date; nothing you'll see changes.

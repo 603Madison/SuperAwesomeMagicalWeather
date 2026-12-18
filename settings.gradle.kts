@@ -29,10 +29,17 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "SuperAwesomeMagicalWeather"
-include(":core")
-include(":ui")
-include(":shared")
-include(":app")
-include(":mini")
-include(":desktop")
-include(":wear")
+
+// server: the self-hosted server and its web app (web/, built into the jar). It is standalone
+// Kotlin/JVM. The other modules need the Android SDK, which the server's container image
+// is built without (SAMW_SERVER_ONLY=1), the same way SuperAwesomeMagicalHealth gates :android.
+include(":server")
+if (System.getenv("SAMW_SERVER_ONLY") == null) {
+    include(":core")
+    include(":ui")
+    include(":shared")
+    include(":app")
+    include(":mini")
+    include(":desktop")
+    include(":wear")
+}

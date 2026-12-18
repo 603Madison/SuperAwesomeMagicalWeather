@@ -61,6 +61,31 @@ jobs:
             mini/build/outputs/apk/debug/mini-debug.apk
             wear/build/outputs/apk/debug/wear-debug.apk
 
+  # The self-hosted server and its web app (standalone; no Android SDK needed, like
+  # SuperAwesomeMagicalHealth's ci.yml).
+  server-and-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Web app
+        working-directory: web
+        run: npm ci --no-audit --no-fund && npm run build
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+      - name: Server tests and installable
+        env:
+          SAMW_SERVER_ONLY: "1"
+        run: ./gradlew --no-daemon :server:test :server:installDist
+
   live-services:
     # Weekly check that NWS / NOAA / IEM still behave the way the app expects.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'

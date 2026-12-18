@@ -1,0 +1,164 @@
+# SuperAwesomeMagicalWeather — Server & Web API
+
+The podman-hosted web app (`web/`, served by `server/`) mirrors the standalone mobile app:
+the server talks to the **same keyless public APIs** the mobile app uses (NOAA/NWS primary,
+Open-Meteo for geocoding/nowcast/air-quality, SWPC aurora, IEM/MRMS radar) and the SPA renders
+the mobile look (Lexend, brand palette, code-drawn weather icons, sky-gradient hero).
+
+Design choices that differ from SuperAwesomeMagicalMusic/Health, deliberately:
+
+- **No accounts, no sessions.** Weather is public; the mobile standalone app needs no login.
+  All personalization (units, theme, saved places, card order) lives in browser `localStorage`.
+  Optional API keys (OpenWeatherMap, AirNow) come from **server environment**, never the browser.
+- **Everything metric.** The mobile app stores metric internally and formats at render
+  (`core/.../model/Units.kt`); the web app does the same in `web/src/lib/units.ts`. The server
+  output is the web's only source, so JSON is metric-only (°C, km/h, mm, hPa, km).
+- **Server-side caching** mirrors the mobile refresh throttles
+  (`shared/.../data/WeatherService.kt`): full forecast 10 min, current 10 min, alerts 5 min,
+  nowcast 5 min, air 30 min, aurora 3 h, geocoding 1 day. Cache keyed by rounded lat/lon (4
+  decimals, like `GeoPoint.nwsKey()`).
+
+## Conventions
+
+- Base URL: same origin. API under `/api/*`. JSON only. Errors:
+  `{"error": "<code>", "message": "<human sentence>"}` with a fitting status
+  (400 bad params, 404 `no_coverage`, 502 `upstream`, 504 `upstream_timeout`).
+- All timestamps: ISO-8601 local wall time **without** offset when tied to the place's time zone
+  (e.g. `"2026-12-18T21:00"`) plus a `"timeZone": "America/Chicago"` field on envelope objects;
+  absolute instants use full ISO-8601 with offset.
+- `lat`/`lon` query params required on every weather endpoint, 4 decimal places max.
+- Upstream NWS requests send `Accept: application/geo+json` and
+  `User-Agent: SuperAwesomeMagicalWeather/<version> (https://github.com/603Madison/SuperAwesomeMagicalWeather)`
+  with one 1.5 s retry on 5xx, exactly like `core/.../nws/NwsClient.kt`.
+
+## Icons and conditions
+
+NWS icon URLs (`/icons/land/{day|night}/{code}[,{pop}][/{code2}[,{pop}]]`) are parsed server-side
+into a structured form so the SPA can draw its own icons (the mobile `ui/.../WeatherIcon.kt` set):
+
+```json
+"icon": { "isDay": true, "codes": [ {"code": "few", "pop": 30}, {"code": "sct", "pop": 50} ] }
+```
+
+`code` is the raw NWS code (`skc, few, sct, bkn, ovc, wind_s/m/l, snow, rain_snow, rain_sleet,
+snow_sleet, fzra, rain, rain_showers, rain_showers_hi, tsra, tsra_sct, tsra_hi, tornado,
+hurricane, tropical_storm, dust, smoke, haze, hot, cold, blizzard, fog`).
+
+A `condition` string is also given, the higher-rank of the codes, one of:
+`tornado, hurricane, tropical_storm, blizzard, thunderstorm, snow, wintry_mix, rain, showers, fog,
+haze, smoke, dust, wind, cloudy, mostly_cloudy, mostly_clear, clear, hot, cold, unknown`.
+It drives the hero sky gradient (same mapping as `ui/.../WeatherColors.kt`).
+
+## Endpoints
+
+### GET /api/health
+`{"status":"ok","version":"1.x.y","uptimeSeconds":123}` — used by the container healthcheck.
+
+### GET /api/meta
+`{"version":"...","keys":{"owm":false,"airnow":false}}` — what the SPA shows in the sources footer.
+
+### GET /api/geo/search?q=berlin
+Proxies `https://geocoding-api.open-meteo.com/v1/search?name=&count=10&language=en&format=json`.
+US/CA results sorted first (as mobile desktop/wear/mini do).
+→ `{"results":[{"name":"Berlin","admin1":"Ohio","country":"United States","countryCode":"US","lat":40.56,"lon":-81.83}]}`
+Also accepts `"lat, lon"` as `q` (returns a single coordinate result, like mobile).
+
+### GET /api/place?lat=&lon=
+Proxies `https://api.weather.gov/points/{lat},{lon}`.
+→ `{"covered":true,"timeZone":"America/New_York","city":"Athens, GA","state":"GA","gridId":"TAH",
+"gridX":53,"gridY":83,"radarStation":"KTLX"}`
+404 `no_coverage` outside NWS territory (unless `SAMW_OWM_KEY` is set — then `covered:false` with
+OpenWeatherMap used as fallback source).
+
+### GET /api/current?lat=&lon=
+Latest station observation (`/stations/{id}/observations/latest`, first 5 stations tried, like
+`NwsParsers.parseObservation` + `JsonExt.quant`), falling back to the first hourly forecast period
+(the mobile "estimate").
+→ `{"source":"observation"|"hourly_estimate","timeZone":"...","observedAt":"2026-12-18T20:53:00-05:00",
+"stationName":"Athens Ben Epps Airport","text":"Mostly Cloudy","icon":{...},"condition":"mostly_cloudy",
+"temperatureC":7.2,"feelsLikeC":4.1,"humidity":0.62,"dewpointC":0.4,"windSpeedKph":19.3,
+"windGustKph":33.0,"windDirection":290,"pressureHpa":1021.3,"visibilityKm":16.1,"precipitationMm":0.0,
+"isNight":true}`
+Fields are null when the upstream object is missing/unreported. Unit codes `wmoUnit:*`/`wmoUnit:kg_m-3`
+converted to metric; `°F`→°C, `km_h-1` kept, `m_s-1`→km/h, `Pa`→hPa, `m`→km, `percent`→fraction.
+
+### GET /api/forecast?lat=&lon=
+One call returning both, since NWS drives them from the same place:
+- hourly: `{forecastHourly}` periods, up to 36, enriched with `/gridpoints/{gridId}/{x},{y}`
+  series (apparentTemperature, skyCover, quantitativePrecipitation, snowfallAmount,
+  iceAccumulation, probabilityOfThunder), joined on `validTime` intervals like `GridData.kt`.
+- daily: `{forecast}` periods, night+day pairs merged into one entry.
+
+→
+```json
+{"timeZone":"America/New_York",
+ "hourly":[{"start":"2026-12-18T21:00","isDay":false,"text":"Mostly Cloudy","icon":{...},
+   "condition":"mostly_cloudy","temperatureC":6.8,"feelsLikeC":3.9,"precipProb":12,
+   "precipMm":0.0,"snowCm":0.0,"iceMm":0.0,"windSpeedKph":17.7,"windGustKph":27.8,
+   "windDirection":285,"humidity":0.66,"dewpointC":1.2,"skyCover":0.62,"thunderProb":null}],
+ "daily":[{"date":"2026-12-18","sunrise":"2026-12-18T07:24","sunset":"2026-12-18T17:19",
+   "highC":9.4,"lowC":1.1,"pop":40,"precipMm":1.2,"snowCm":0.0,
+   "day":{"text":"...","icon":{...},"condition":"rain","windSpeedKph":24.1,"windDirection":180},
+   "night":{"text":"...","icon":{...},"condition":"cloudy","windSpeedKph":11.2,"windDirection":300}}]}
+```
+Sunrise/sunset come from Open-Meteo (`https://api.open-meteo.com/v1/forecast?daily=sunrise,sunset`)
+for the place's time zone — keyless, already in the mobile app's API family.
+
+### GET /api/alerts?lat=&lon=
+Proxies `https://api.weather.gov/alerts/active?point={lat},{lon}`, `messageType == "Actual"` only.
+→ `{"alerts":[{"id":"https://api.weather.gov/alerts/urn:weather:alert:...","event":"Winter Storm Warning",
+"headline":"...","description":"...","instruction":"...","severity":"Severe","urgency":"Expected",
+"certainty":"Likely","sent":"...","effective":"...","onset":"...","expires":"...","ends":null,
+"areaDesc":"...","senderName":"NWS Peachtree City","geometry":{GeoJSON polygon}}]}`
+The SPA colors by `event` class exactly like `AlertsScreen.kt`: warning `#D32F2F`, watch `#EF6C00`,
+advisory `#E0A800`, statement `#1E88E5`, other `#607D8B`.
+
+### GET /api/nowcast?lat=&lon=
+Proxies `https://api.open-meteo.com/v1/forecast?latitude=%.3f&longitude=%.3f&minutely_15=precipitation,snowfall&forecast_minutely_15=8&timeformat=unixtime`.
+→ `{"time":[1766102400,...],"precipMm":[0.0,0.1,...],"snowCm":[0,...]}`
+The SPA derives the mobile's "Rain in about 20 min" headline client-side (`Headline.kt` rules:
+first step ≥ 0.1 mm within 2 h starts it; already-wet steps yield "… ending around 4 PM" /
+"continuing for the next two hours").
+
+### GET /api/air?lat=&lon=
+CAMS (`https://air-quality-api.open-meteo.com/v1/air-quality?current=us_aqi,us_aqi_pm2_5,us_aqi_ozone,uv_index&hourly=us_aqi,uv_index&forecast_days=5&timezone=auto`).
+With `SAMW_AIRNOW_KEY` set, AirNow observations/forecasts replace current/daily (best of both).
+→ `{"source":"cams"|"airnow","timeZone":"...","current":{"time":"...","usAqi":38,"pm25Aqi":35,
+"ozoneAqi":38,"uvIndex":2.1},"daily":[{"date":"2026-12-18","usAqi":55}...],
+"hourly":{"time":["..."],"usAqi":[...],"uvIndex":[...]}}`
+
+### GET /api/aurora
+Proxies `https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json`.
+→ `{"bands":[{"timeTag":"2026-12-18T21:00Z","kp":5.3,"kind":"forecast"|"observed"|"estimated"}]}`
+
+### GET /api/radar/times
+Radar needs no server proxy for tiles (slippy PNGs), but the SPA needs the frame clock.
+Returns the 24 most recent 5-minute-aligned IEM NEXRAD frames plus the frame list the client
+should fetch:
+→ `{"base":"https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0",
+"frames":[{"epochMs":1766103000000,"layer":"nexrad-n0q-900913-m05m","label":"20:50"}...],
+"maxZoom":7}`
+Tiles are `{base}/{layer}/{z}/{x}/{y}.png`. IEM's layer naming (as the mobile `radar/Radar.kt`
+uses): the plain `nexrad-n0q-900913` for :00 frames, `…-mNNm` (trailing `m`) for the other
+5-minute ticks. `label` is UTC `HH:MM`; the SPA formats frame times itself from `epochMs`. The
+latest frame may lag a few minutes; the client walks back until tiles load (IEM keeps ~24 h).
+
+## Environment variables (server)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SAMW_DATA_DIR` | `/data` | Reserved for future state (cache dir, logs); nothing persistent today |
+| `SAMW_HOST` | `0.0.0.0` | Bind address |
+| `SAMW_PORT` | `8080` | HTTP port |
+| `SAMW_TRUST_PROXY` | unset | Honor `X-Forwarded-*` behind a reverse proxy |
+| `SAMW_PUBLIC_URL` | unset | Shown in logs at startup |
+| `SAMW_OWM_KEY` | unset | OpenWeatherMap key → fallback source outside NWS coverage (mobile parity) |
+| `SAMW_AIRNOW_KEY` | unset | AirNow API key → preferred air-quality source |
+| `SAMW_UPSTREAM_TIMEOUT_MS` | `8000` | Per-upstream-call timeout |
+| `SAMW_JAVA_OPTS` | `-XX:MaxRAMPercentage=75 -XX:+UseSerialGC` | Container JVM flags |
+
+## CSP
+
+`default-src 'self'; img-src 'self' data: https://mesonet.agron.iastate.edu; style-src 'self';
+font-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'self'` — the only
+external asset is the radar tile layer, mirroring the mobile app's radar-only external imagery.

@@ -103,6 +103,24 @@ and a watch face complication. Watches have no browser, so install it with
 
 A small watch app with a glance (temperature, next-hour rain, headline, NWS alerts, hourly and 5-day) for recent Forerunner, fenix, epix, Venu, vivoactive, Instinct, Enduro and MARQ watches. You build it and copy it to the watch yourself: see [docs/GARMIN.md](docs/GARMIN.md).
 
+### Web app, on your own server
+
+The same Today, Radar, Outlook and Alerts screens in a browser, served by a
+small self-hosted server: a podman (or Docker) container that speaks to the
+same NOAA/NWS, Open-Meteo and IEM sources as the apps and needs no accounts —
+units, theme and saved places stay in your browser. Build and run it with:
+
+```
+podman build -t superawesomemagicalweather .        # from the repository root
+podman run -d -p 8085:8080 -v samw-data:/data --name weather superawesomemagicalweather
+```
+
+…then open http://localhost:8085. Releases also publish the image at
+`ghcr.io/603madison/superawesomemagicalweather`, and [deploy/](deploy/) has a
+`compose.yaml` and a Podman Quadlet unit for setting it and forgetting it. See
+[server/README.md](server/README.md) and the API it speaks in
+[docs/server-api.md](docs/server-api.md).
+
 ## Features
 
 Each card can be turned on or off in Settings. The last column is the default.

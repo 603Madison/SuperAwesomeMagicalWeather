@@ -1,0 +1,83 @@
+import type { ReactNode } from "react";
+import { NavLink } from "react-router-dom";
+import { CloudSun, MapPin, Moon, MonitorSmartphone, Sun } from "lucide-react";
+import { sortedPlaces, useSettings, useWeather } from "../lib/state";
+import type { ThemeMode } from "../lib/theme";
+import { WeatherCard } from "../components/WeatherCard";
+
+/**
+ * Settings: the three things a phone user tweaks (units, theme, default place) plus provenance.
+ * No accounts — everything lives in localStorage, and the server keeps nothing personal
+ * (docs/server-api.md, "No accounts, no sessions").
+ */
+export function Settings() {
+  const units = useSettings((s) => s.units);
+  const setUnits = useSettings((s) => s.setUnits);
+  const theme = useSettings((s) => s.theme);
+  const setTheme = useSettings((s) => s.setTheme);
+  const active = useSettings((s) => s.active);
+  const places = useSettings((s) => s.places);
+  const setActive = useSettings((s) => s.setActive);
+  const meta = useWeather((s) => s.meta);
+  const list = sortedPlaces(places);
+
+  return (
+    <div className="stack">
+      <WeatherCard title="Units">
+        <div className="chip-row" role="group" aria-label="Units">
+          <button type="button" className={`filter-chip ${units === "us" ? "selected" : ""}`} aria-pressed={units === "us"} onClick={() => setUnits("us")}>
+            °F, mph, in
+          </button>
+          <button type="button" className={`filter-chip ${units === "metric" ? "selected" : ""}`} aria-pressed={units === "metric"} onClick={() => setUnits("metric")}>
+            °C, km/h, mm
+          </button>
+        </div>
+        <p className="fineprint muted">Stored data is always metric; this only changes how numbers are shown.</p>
+      </WeatherCard>
+
+      <WeatherCard title="Appearance">
+        <div className="chip-row" role="group" aria-label="Theme">
+          {(
+            [
+              ["system", <MonitorSmartphone size={15} aria-hidden="true" key="s" />, "System"],
+              ["light", <Sun size={15} aria-hidden="true" key="l" />, "Light"],
+              ["dark", <Moon size={15} aria-hidden="true" key="d" />, "Dark"],
+            ] as [ThemeMode, ReactNode, string][]
+          ).map(([mode, icon, label]) => (
+            <button key={mode} type="button" className={`filter-chip ${theme === mode ? "selected" : ""}`} aria-pressed={theme === mode} onClick={() => setTheme(mode)}>
+              {icon} {label}
+            </button>
+          ))}
+        </div>
+        <p className="fineprint muted">The sky gradient behind the cards follows the current conditions, day or night.</p>
+      </WeatherCard>
+
+      <WeatherCard title="Default place">
+        {list.length === 0 ? (
+          <p className="muted">No saved places yet — add one from the Today screen.</p>
+        ) : (
+          <div className="chip-row" role="group" aria-label="Default place">
+            {list.map((p) => (
+              <button key={p.nickname} type="button" className={`filter-chip ${active === p.nickname ? "selected" : ""}`} aria-pressed={active === p.nickname} onClick={() => setActive(p.nickname)}>
+                <MapPin size={15} aria-hidden="true" /> {p.nickname}
+              </button>
+            ))}
+          </div>
+        )}
+        <NavLink to="/places" className="text-button">
+          Manage places…
+        </NavLink>
+      </WeatherCard>
+
+      <WeatherCard title="About">
+        <p className="row">
+          <CloudSun size={16} aria-hidden="true" /> Northvane{meta ? ` v${meta.version}` : ""}
+        </p>
+        <p className="muted">
+          No accounts — everything stays in this browser. Weather comes from the National Weather
+          Service, Open-Meteo, NOAA SWPC and IEM radar; optional API keys live on the server only.
+        </p>
+      </WeatherCard>
+    </div>
+  );
+}

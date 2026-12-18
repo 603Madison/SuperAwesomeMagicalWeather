@@ -32,3 +32,9 @@ DerivedData/
 garmin/bin/
 garmin/*.der
 garmin/*.pem
+
+# Server web app (web/): npm and build output; the jar bundles web/dist.
+web/node_modules/
+web/dist/
+# The compose server's scratch volume (deploy/compose.yaml).
+deploy/data/
