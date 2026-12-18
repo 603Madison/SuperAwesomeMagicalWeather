@@ -1,0 +1,1 @@
+New: your own weather server and web app. A podman (or Docker) image serves the same forecast in a browser: Today, radar, air quality and alerts over the same NOAA/NWS and Open-Meteo sources, with no accounts and nothing about you stored. Build it from the repository or run the release image; see server/README.md. Mini itself is unchanged.

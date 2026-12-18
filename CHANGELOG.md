@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-18
+
 ### Added
 - **SuperAwesomeMagicalWeather server and web app**: your own weather server with the phone app's
   look in a browser, packaged as a podman (or Docker) image (`Containerfile`, `deploy/`). The
