@@ -37,7 +37,7 @@ export function Rail({ onSearch, f }: { onSearch: () => void; f: Formatter }) {
     <aside className={`rail ${collapsed ? "collapsed" : ""}`} aria-label="Main navigation">
       <div className="rail-brand">
         <span className="rail-logo"><CloudSun size={22} aria-hidden="true" /></span>
-        <span className="rail-title">SuperAwesomeMagicalWeather</span>
+        <span className="rail-title">SuperAwesome<wbr />MagicalWeather</span>
         <button
           type="button"
           className="icon-button rail-collapse"

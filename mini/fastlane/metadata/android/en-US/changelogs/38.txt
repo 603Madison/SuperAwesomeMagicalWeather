@@ -1,0 +1,1 @@
+Web app fixes: it now asks for your location when you open it, and the radar finally fills the screen (full-width map beside the alerts panel). The phone app itself is unchanged.

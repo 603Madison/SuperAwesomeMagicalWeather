@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { BrowserRouter, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { CalendarDays, Home, Radar as RadarIcon, TriangleAlert } from "lucide-react";
 import { activePlace, useIsDark, useSettings, useWeather } from "./lib/state";
+import { locateBrowser, placeNickname } from "./lib/locate";
 import { applyBackdrop, applyPalette, hasWarningLevel, skyGradient, warningGradient } from "./lib/theme";
 import { Formatter } from "./lib/units";
 import type { Condition } from "./lib/types";
@@ -59,7 +60,8 @@ function Root() {
   const home = useMemo(() => activePlace({ places, active }), [places, active]);
   const f = useMemo(() => new Formatter(units), [units]);
 
-  useEffect(() => applyPalette(dark, warning), [dark, warning]);
+  const boldText = useSettings((s) => s.boldText);
+  useEffect(() => applyPalette(dark, warning, boldText), [dark, warning, boldText]);
 
   // The full-screen sky: transparent scaffold over the condition gradient, like the mobile Backdrop.
   useEffect(() => {
@@ -72,12 +74,18 @@ function Root() {
   // Deep links: ?lat=&lon=&name= is honored once on load — switch to the matching saved place,
   // or add the shared one so it behaves like a place of its own (shareable URLs).
   const linkedRef = useRef(false);
+  const hadDeepLink = useRef(
+    params.get("lat") != null && params.get("lon") != null
+    && Number.isFinite(Number(params.get("lat"))) && Number.isFinite(Number(params.get("lon"))),
+  );
   useEffect(() => {
     if (linkedRef.current) return;
     linkedRef.current = true;
+    // Number(null) is 0: an absent param must not become Null Island (0,0).
+    if (!hadDeepLink.current) return;
     const lat = Number(params.get("lat"));
     const lon = Number(params.get("lon"));
-    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
+    if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
     const st = useSettings.getState();
     const k = Math.cos((lat * Math.PI) / 180);
     const match = st.places.find((p) => Math.hypot(p.lat - lat, (p.lon - lon) * k) < 0.01);
@@ -89,9 +97,24 @@ function Root() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Keep the URL in sync with the active place so any view is shareable.
+  // First visit, mobile's launch behavior: ask the browser where we are and save that as the
+  // place (its permission prompt is the ask). Declining or an unsupported browser leaves the
+  // Today onboarding panel in place as the fallback.
+  const geoTried = useRef(false);
   useEffect(() => {
-    if (!home) return;
+    if (geoTried.current) return;
+    geoTried.current = true;
+    if (hadDeepLink.current || useSettings.getState().places.length > 0) return;
+    void locateBrowser()
+      .then((r) => {
+        const st = useSettings.getState();
+        if (st.places.length === 0) st.addPlace({ nickname: placeNickname(r), lat: r.lat, lon: r.lon });
+      })
+      .catch(() => { /* the browser said no (or couldn't): onboarding takes over */ });
+  }, []);
+
+  // Keep the URL in sync with the active place so any view is shareable.
+  useEffect(() => {    if (!home) return;
     const next = { lat: home.lat.toFixed(4), lon: home.lon.toFixed(4), name: home.nickname };
     if (params.get("lat") === next.lat && params.get("lon") === next.lon && params.get("name") === next.name) return;
     setParams(next, { replace: true });

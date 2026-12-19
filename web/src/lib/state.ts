@@ -22,6 +22,8 @@ export interface Place {
 interface SettingsState {
   units: "us" | "metric";
   theme: "system" | "light" | "dark";
+  /** Settings › Bold text, the family's web convention: every weight becomes Bold. */
+  boldText: boolean;
   places: Place[];
   /** Nickname of the shown place; null until onboarding picks one. */
   active: string | null;
@@ -29,6 +31,7 @@ interface SettingsState {
   railCollapsed: boolean;
   setUnits: (units: "us" | "metric") => void;
   setTheme: (theme: "system" | "light" | "dark") => void;
+  setBoldText: (bold: boolean) => void;
   setRailCollapsed: (collapsed: boolean) => void;
   addPlace: (place: Omit<Place, "sort">) => boolean;
   renamePlace: (nickname: string, next: string) => void;
@@ -43,11 +46,13 @@ export const useSettings = create<SettingsState>()(
     (set, get) => ({
       units: navigator.language?.endsWith("-US") ? "us" : "metric",
       theme: "system",
+      boldText: false,
       places: [],
       active: null,
       railCollapsed: false,
       setUnits: (units) => set({ units }),
       setTheme: (theme) => set({ theme }),
+      setBoldText: (boldText) => set({ boldText }),
       setRailCollapsed: (railCollapsed) => set({ railCollapsed }),
       addPlace: (place) => {
         const state = get();

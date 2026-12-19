@@ -80,11 +80,14 @@ export function Radar() {
     if (!radar && !useWeather.getState().loading) void refreshRadar();
   }, [radar, refreshRadar]);
 
-  // Build the map once; the two tile layers alternate for the crossfade.
+  // Build the map once the host exists; the two tile layers alternate for the crossfade.
+  // It can't be a mount-only effect: via a deep link, `home` (and this div with it) arrives a
+  // tick after the first render, so a `[]` effect used to run while hostRef was still null and
+  // the map never came up (blank radar).
   useEffect(() => {
-    if (!hostRef.current || mapRef.current) return;
+    if (!home || !hostRef.current || mapRef.current) return;
     const map = L.map(hostRef.current, {
-      center: home ? [home.lat, home.lon] : [39, -98],
+      center: [home.lat, home.lon],
       zoom: 6.5,
       zoomSnap: 0.5,
       maxZoom: useWeather.getState().radar?.maxZoom ?? 7,
@@ -94,14 +97,18 @@ export function Radar() {
     L.control.zoom({ position: "topright" }).addTo(map);
     map.attributionControl.addAttribution("Radar: NOAA/NWS via IEM");
     mapRef.current = map;
-    return () => {
-      map.remove();
-      mapRef.current = null;
-      layersRef.current = null;
-      pinRef.current = null;
-    };
-    // Rebuilding on radar/place churn would flash the map; refs below keep the live values.
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    // The full-bleed layout gives the map its size after the first paint; Leaflet needs to know.
+    const nudge = window.setTimeout(() => map.invalidateSize(), 60);
+    return () => window.clearTimeout(nudge);
+  }, [home]);
+
+  // Tearing down belongs to unmount alone, not to place switches.
+  useEffect(() => () => {
+    mapRef.current?.remove();
+    mapRef.current = null;
+    layersRef.current = null;
+    pinRef.current = null;
+  }, []);
 
   // Follow the place: recenter (keep the user's zoom/pan otherwise) and park the pin on it.
   // Deliberately not keyed on `radar` — new frames must not yank the map around.

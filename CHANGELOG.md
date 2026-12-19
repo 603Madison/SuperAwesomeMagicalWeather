@@ -5,6 +5,15 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.6.1] - 2026-12-19
+
+### Fixed
+- **The web app asks for your location when you open it** (the phone app's first-launch behavior) and names the place the way the app does; a URL without a place no longer pins you at 0,0 in the Atlantic.
+- **The radar finally fills the screen**: the map now lays out side-by-side at full width (a flex rule had collapsed it into a narrow column) and initializes reliably even when you arrive through a shared link.
+
+### Changed
+- The web app now carries the family's styling conventions in full: the Music/Health weight-token system (Settings › **Bold text**, like a phone's), `SuperAwesome`+`MagicalWeather` brand wrap in the sidebar, the shared 15px/1.45 Lexend base, heading scale, and 248px sidebar.
+
 ## [2.6.0] - 2026-12-19
 
 ### Changed

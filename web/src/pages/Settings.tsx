@@ -15,6 +15,8 @@ export function Settings() {
   const setUnits = useSettings((s) => s.setUnits);
   const theme = useSettings((s) => s.theme);
   const setTheme = useSettings((s) => s.setTheme);
+  const boldText = useSettings((s) => s.boldText);
+  const setBoldText = useSettings((s) => s.setBoldText);
   const active = useSettings((s) => s.active);
   const places = useSettings((s) => s.places);
   const setActive = useSettings((s) => s.setActive);
@@ -52,6 +54,12 @@ export function Settings() {
           ))}
         </div>
         <p className="fineprint muted">The sky gradient behind the cards follows the current conditions, day or night.</p>
+        <p className="row">
+          <label className="switch-label">
+            <input type="checkbox" checked={boldText} onChange={(e) => setBoldText(e.target.checked)} />
+            <span>Bold text</span>
+          </label>
+        </p>
         <p className="row">
           <label className="switch-label">
             <input type="checkbox" checked={railCollapsed} onChange={(e) => setRailCollapsed(e.target.checked)} />

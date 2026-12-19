@@ -1,0 +1,1 @@
+Web app fixes: it now asks for your location when you open it (like the apps do), and the radar finally fills the screen — a full-width map with the alerts panel beside it. The sidebar gains a Settings › Bold text option, matching the other SuperAwesomeMagical web apps. The phone app itself is unchanged.

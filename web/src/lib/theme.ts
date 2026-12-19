@@ -63,9 +63,11 @@ const WARNING_DARK: Record<string, string> = {
  * Paint the brand palette on the document root. Mobile parity: core/.../model/Models.kt
  * hasActiveWarning — only a WARNING-level alert (not a watch, advisory or statement) flips red.
  */
-export function applyPalette(dark: boolean, warning: boolean): void {
+export function applyPalette(dark: boolean, warning: boolean, bold = false): void {
   const root = document.documentElement;
   root.dataset.scheme = dark ? "dark" : "light";
+  // Settings › Bold text, like the Music/Health web apps and a phone's own accessibility setting.
+  if (bold) root.dataset.bold = ""; else delete root.dataset.bold;
   const base = dark ? DARK : LIGHT;
   const override = warning ? (dark ? WARNING_DARK : WARNING_LIGHT) : {};
   for (const [name, value] of Object.entries({ ...base, ...override })) root.style.setProperty(name, value);

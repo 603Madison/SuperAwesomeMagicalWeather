@@ -23,7 +23,7 @@ export function locateBrowser(): Promise<GeoResult> {
         const lon = Number(pos.coords.longitude.toFixed(4));
         const info = await api.place(lat, lon).catch(() => null);
         resolve({
-          name: info?.city?.split(",")[0] || "My location",
+          name: cleanCityName(info?.city) || "My location",
           admin1: info?.state ?? null,
           country: null,
           countryCode: null,
@@ -35,4 +35,23 @@ export function locateBrowser(): Promise<GeoResult> {
       { timeout: 10_000 },
     );
   });
+}
+
+/**
+ * NWS relativeLocation city is a legal description, not what a person calls home:
+ * "Athens-Clarke County unified government (balance)" → "Athens". The platform Geocoder gives
+ * the mobile app tidy names, so this is where the web earns the difference.
+ */
+export function cleanCityName(city: string | null | undefined): string {
+  if (!city) return "";
+  let name = city.replace(/\s*\((?:balance|part|balance part)\)/i, "").split(",")[0].trim();
+  // "X unified government", "city of X", "town of X", county suffixes.
+  name = name.replace(/\s+(unified government|metropolitan government|municipality)\s*$/i, "");
+  name = name.replace(/^(?:city|town|village|county)\s+of\s+/i, "");
+  name = name.replace(/\s+county(\s+(no\.?\s*\d+))?$/i, "");
+  // "Athens-Clarke" is really just Athens to its residents: drop the hyphenated second half
+  // only when it reads as a combined-city form (both parts capitalized, no spaces).
+  const hy = name.match(/^([A-Z][a-z]+)-([A-Z][A-Z][a-z]+)/);
+  if (hy) name = hy[1];
+  return name.trim();
 }
