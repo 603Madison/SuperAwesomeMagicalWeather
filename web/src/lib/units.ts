@@ -1,5 +1,6 @@
-// Unit formatting, ported from core/.../model/Units.kt + UnitFormatter: the data is metric
-// everywhere (the server contract), US units are a display choice stored in localStorage.
+// Unit formatting, ported from the mobile core/.../model/Units.kt + util/.../Formatters.kt: the
+// data is metric everywhere (the server contract), US units are a display choice stored in
+// localStorage.
 
 export type UnitSystem = "us" | "metric";
 
@@ -9,6 +10,9 @@ export const kphToMph = (kph: number) => kph / 1.609344;
 export const hpaToInHg = (hpa: number) => hpa / 33.8638866667;
 export const mmToInches = (mm: number) => mm / 25.4;
 export const kmToMiles = (km: number) => km / 1.609344;
+/** /api/rivers sends discharge in m³/s; USGS's own unit (and the US display) is ft³/s. */
+export const cmsToCfs = (cms: number) => cms * 35.3146667;
+export const mToFt = (m: number) => m * 3.28084;
 
 const COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
 
@@ -108,5 +112,23 @@ export class Formatter {
   percent(fraction: number | null | undefined): string {
     if (fraction == null) return DASH;
     return `${Math.round(fraction * 100)}%`;
+  }
+
+  /** Formatters.kt height(): tide and river stage, in the US shown as feet. */
+  height(m: number | null | undefined): string {
+    if (m == null) return DASH;
+    return this.imperial() ? `${mToFt(m).toFixed(1)} ft` : `${m.toFixed(1)} m`;
+  }
+
+  /** Formatters.kt discharge(): river flow; the input is m³/s, US users see ft³/s. */
+  dischargeCms(cms: number | null | undefined): string {
+    if (cms == null) return DASH;
+    return this.imperial() ? `${Math.round(cmsToCfs(cms)).toLocaleString()} ft³/s` : `${cms.toFixed(1)} m³/s`;
+  }
+
+  /** A temperature with an explicit unit, for lines like "Hot: feels like 96 °F" (Formatters.kt). */
+  temperatureWithUnit(c: number | null | undefined): string {
+    if (c == null) return DASH;
+    return this.imperial() ? `${Math.round(cToF(c))} °F` : `${Math.round(c)} °C`;
   }
 }

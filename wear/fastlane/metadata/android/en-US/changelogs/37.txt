@@ -1,0 +1,1 @@
+Web app: a desktop design of its own — place rail with search, full-screen multi-column grids, a radar with future cast, split-view alerts — in the app's look, with the app's data (rivers, tides, storm totals, activities and more). The watch app itself is unchanged.

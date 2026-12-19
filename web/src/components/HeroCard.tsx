@@ -1,4 +1,3 @@
-import { useState } from "react";
 import type { Current, DayPeriod, IconSpec } from "../lib/types";
 import type { Formatter } from "../lib/units";
 import { feelsLikeC } from "../lib/units";
@@ -17,11 +16,12 @@ interface HeroCardProps {
 }
 
 /**
- * The big top card on Today: 88px light temperature, description, feels like H/L, wind+gusts,
- * the nowcast headline and the wear line — mirroring HeroCard in ui/home/HomeScreen.kt.
+ * The big top card: 88px light temperature, description, feels like H/L, wind+gusts, the
+ * nowcast headline and the wear line — the mobile HeroCard (ui/home/HomeScreen.kt) widened for
+ * the web: the details the phone hides behind "Details" are inline here, because a desktop card
+ * has the room (20px/28px radius and white-on-gradient stay).
  */
 export function HeroCard({ current, today, warning, dark, headline, wear, f }: HeroCardProps) {
-  const [showDetails, setShowDetails] = useState(false);
   const condition = current.condition ?? "unknown";
   const isDay = !current.isNight;
   const icon: IconSpec = current.icon ?? { isDay, codes: [] };
@@ -62,10 +62,19 @@ export function HeroCard({ current, today, warning, dark, headline, wear, f }: H
           )}
         </div>
         <WeatherIcon condition={icon} size={104} onDark label={current.text ?? condition} />
+        <div className="hero-aside">
+          {headline && <p className="hero-headline">{headline}</p>}
+          {wear && <p className="hero-wear">Wear: {wear}</p>}
+          <div className="hero-foot">
+            <span className="source-badge" title={current.observedAt ? instant(current.observedAt, current.timeZone) : undefined}>
+              <span className="source-dot" aria-hidden="true" />
+              {source}
+              {current.observedAt ? ` · ${ago(new Date(current.observedAt).getTime())}` : ""}
+            </span>
+          </div>
+        </div>
       </div>
-      {headline && <p className="hero-headline">{headline}</p>}
-      {wear && <p className="hero-wear">Wear: {wear}</p>}
-      {showDetails && details.length > 0 && (
+      {details.length > 0 && (
         <dl className="hero-details">
           {details.map(([label, value]) => (
             <div key={label}>
@@ -75,18 +84,6 @@ export function HeroCard({ current, today, warning, dark, headline, wear, f }: H
           ))}
         </dl>
       )}
-      <div className="hero-foot">
-        <span className="source-badge" title={current.observedAt ? instant(current.observedAt, current.timeZone) : undefined}>
-          <span className="source-dot" aria-hidden="true" />
-          {source}
-          {current.observedAt ? ` · ${ago(new Date(current.observedAt).getTime())}` : ""}
-        </span>
-        {details.length > 0 && (
-          <button type="button" className="text-button" onClick={() => setShowDetails((v) => !v)}>
-            {showDetails ? "Less" : "Details"}
-          </button>
-        )}
-      </div>
     </div>
   );
 }

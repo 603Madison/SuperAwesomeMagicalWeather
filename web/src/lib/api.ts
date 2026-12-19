@@ -1,6 +1,6 @@
 import type {
-  AlertsResponse, AirResponse, AuroraResponse, Current, ForecastResponse, GeoResult, Health, Meta,
-  Nowcast, PlaceInfo, RadarFrames, WeatherAlertItem,
+  AlertsResponse, AirResponse, AuroraResponse, Current, ForecastResponse, GeoResult, Health, HistoryResponse,
+  Meta, Nowcast, PlaceInfo, RadarFrames, RiversResponse, TidesResponse, PollenResponse, WeatherAlertItem,
 } from "./types";
 
 /** An error from the server, with the `message` sentence meant for people. */
@@ -33,7 +33,7 @@ async function get<T>(path: string): Promise<T> {
 
 const q = encodeURIComponent;
 
-/** The contract wants lat/lon with 4 decimal places max (`GeoPoint.nwsKey()` rounding). */
+/** The contract wants lat/lon with 4 decimal places max (the mobile GeoPoint.nwsKey() rounding). */
 const coords = (lat: number, lon: number) => `lat=${q(lat.toFixed(4))}&lon=${q(lon.toFixed(4))}`;
 
 export const api = {
@@ -47,12 +47,23 @@ export const api = {
   nowcast: (lat: number, lon: number) => get<Nowcast>(`/api/nowcast?${coords(lat, lon)}`),
   air: (lat: number, lon: number) => get<AirResponse>(`/api/air?${coords(lat, lon)}`),
   aurora: () => get<AuroraResponse>("/api/aurora"),
+  /**
+   * days=60 covers the ports that want recent weather (GDD since March, foliage's
+   * nights since September, the rain-check dots); the docs default is 7, and `days`
+   * is the contract's own parameter. If the server clamps it, the cards just cover
+   * fewer days.
+   */
+  history: (lat: number, lon: number, days = 60) => get<HistoryResponse>(`/api/history?${coords(lat, lon)}&days=${days}`),
+  tides: (lat: number, lon: number) => get<TidesResponse>(`/api/tides?${coords(lat, lon)}`),
+  rivers: (lat: number, lon: number) => get<RiversResponse>(`/api/rivers?${coords(lat, lon)}`),
+  /** Without a server key this answers 200 with available:false; the card hides silently. */
+  pollen: (lat: number, lon: number) => get<PollenResponse>(`/api/pollen?${coords(lat, lon)}`),
   radarTimes: () => get<RadarFrames>("/api/radar/times"),
 };
 
 /**
- * The alert class, from the event name, exactly like AlertsScreen.kt colors it:
- * warning #D32F2F, watch #EF6C00, advisory #E0A800, statement #1E88E5, other #607D8B.
+ * The alert class, from the event name, exactly like the mobile ui/.../AlertsScreen.kt
+ * colors it: warning #D32F2F, watch #EF6C00, advisory #E0A800, statement #1E88E5, other #607D8B.
  */
 export function alertCategory(alert: WeatherAlertItem): "warning" | "watch" | "advisory" | "statement" | "other" {
   const e = alert.event.toLowerCase();

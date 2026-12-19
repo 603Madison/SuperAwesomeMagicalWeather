@@ -2,8 +2,10 @@
 
 The self-hosted web copy of the app. The server talks to the same keyless public APIs the mobile
 app uses — NOAA/NWS for forecasts, observations and alerts, Open-Meteo for geocoding, the
-nowcast and air quality, SWPC for the aurora, IEM for radar tiles — and serves the web app from
-the same port, so opening `http://your-server:8080` looks and reads like the phone app.
+nowcast and air quality, SWPC for the aurora, IEM for radar tiles and the HRRR future cast,
+RCC-ACIS for recent observed days, NOAA CO-OPS for tides and USGS for rivers — and serves the
+web app from the same port, so opening `http://your-server:8080` looks and reads like the phone
+app.
 
 **There are no accounts, and there never will be.** Weather is public; the standalone mobile app
 needs no login either. Everything personal — units, theme, saved places — lives in your browser's
@@ -40,6 +42,7 @@ Environment variables (all optional; the full table with defaults is in
 | `SAMW_PUBLIC_URL` | The address people use; shown in the start-up log. |
 | `SAMW_OWM_KEY` | OpenWeatherMap: the fallback source outside NWS coverage. |
 | `SAMW_AIRNOW_KEY` | EPA AirNow: preferred over the CAMS model for air quality. |
+| `SAMW_POLLEN_KEY` | Google Pollen: the Outlook pollen card (hidden without it). |
 | `SAMW_UPSTREAM_TIMEOUT_MS` | Per-upstream-call timeout (`8000`). |
 | `SAMW_JAVA_OPTS` | Container JVM flags. |
 

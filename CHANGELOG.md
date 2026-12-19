@@ -5,6 +5,16 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-19
+
+### Changed
+- **The web app is its own design now.** It keeps the app's look — Lexend, the brand colors, the sky-gradient hero, the drawn weather icons — but as a desktop workspace: a place rail with ⌘K search, multi-column forecast grids that fill the screen, a full-bleed radar with keyboard-driven frame player (space, ←/→), split-view alerts, shareable URLs (`/radar`, `/today`, `?lat=&lon=`), live tab titles and unit/theme toggles in the top bar. On a phone it still collapses to the familiar single column.
+- **The web app now carries the app's data**: storms totals, "Did it rain?" (observed vs forecast, from NOAA ACIS), rivers and tides (USGS, NOAA CO-OPS), pollen (with a key), the Outlook tab's activity scores with best windows, laundry drying, frost dates and growing degree days, fall foliage and sap (season-gated like the app), HRRR future-cast radar frames, alert distances ("in your spot", "12 km west of you") and the full day expander (gusts, thunder, humidity and cloud ranges).
+- The server and web app no longer use the old Northvane name or package anywhere: the server is `com.weather.server`, and the app has always been SuperAwesomeMagicalWeather.
+
+### Added
+- Server endpoints behind it: `/api/history`, `/api/tides`, `/api/rivers`, `/api/pollen` (optional `SAMW_POLLEN_KEY`), future radar frames, and richer daily figures. Still keyless by default, still nothing stored about visitors.
+
 ## [2.5.0] - 2026-12-18
 
 ### Added

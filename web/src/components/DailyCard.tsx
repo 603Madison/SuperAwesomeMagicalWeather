@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { DayPeriod } from "../lib/types";
+import type { DayPeriod, IconSpec } from "../lib/types";
 import type { Formatter } from "../lib/units";
 import { clock, dayName } from "../lib/time";
 import { TEMP_BAR } from "../lib/theme";
@@ -8,8 +8,9 @@ import { WeatherIcon } from "./WeatherIcon";
 
 /**
  * Seven days, one row each: name, icon, pop, and a bar showing the day's range on the week's
- * scale with the #5AA9F7→#F7B955→#F2784B temperature ramp (ui/TemperatureRange.kt).
- * Tapping a row expands the day/night details, like DailySection's rows.
+ * scale with the #5AA9F7→#F7B955→#F2784B temperature ramp (the mobile ui/.../TemperatureRange.kt).
+ * Rows expand to the finer numbers — gusts, thunder, humidity and cloud ranges, snow and ice —
+ * the same set the mobile 7-day expander shows, fed by the new /api/forecast daily fields.
  */
 export function DailyCard({ daily, f, timeZone }: { daily: DayPeriod[]; f: Formatter; timeZone: string | null }) {
   const [open, setOpen] = useState<string | null>(null);
@@ -22,7 +23,7 @@ export function DailyCard({ daily, f, timeZone }: { daily: DayPeriod[]; f: Forma
   const today = days[0]?.date ?? "";
 
   return (
-    <WeatherCard title="7 days">
+    <WeatherCard title="7 days" className="daily-card">
       <svg width={0} height={0} aria-hidden="true" focusable="false">
         <defs>
           <linearGradient id="temp-bar" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="100" y2="0">
@@ -56,21 +57,25 @@ export function DailyCard({ daily, f, timeZone }: { daily: DayPeriod[]; f: Forma
             {isOpen && (
               <div className="daily-details">
                 <Half label="Day" icon={d.day?.icon} text={d.day?.text}
-                  wind={d.day?.windSpeedKph != null ? f.wind(d.day.windSpeedKph, d.day.windDirection) : null} />
+                  wind={d.day?.windSpeedKph != null ? f.wind(d.day.windSpeedKph, d.day.windDirection) : null}
+                  precip={d.day?.precipMm} f={f} />
                 <Half label="Night" icon={d.night?.icon} text={d.night?.text}
-                  wind={d.night?.windSpeedKph != null ? f.wind(d.night.windSpeedKph, d.night.windDirection) : null} />
-                {(d.pop != null || d.precipMm != null || d.snowCm != null) && (
-                  <p>
-                    Precipitation: {[
-                      d.pop != null ? `${d.pop}%` : null,
-                      d.precipMm != null && d.precipMm > 0 ? f.precipitation(d.precipMm) : null,
-                      d.snowCm != null && d.snowCm > 0 ? f.snow(d.snowCm) : null,
-                    ].filter(Boolean).join(" · ")}
-                  </p>
-                )}
-                {d.sunrise && d.sunset && (
-                  <p className="muted">Sunrise {clock(d.sunrise)} · Sunset {clock(d.sunset)}{timeZone ? ` (${timeZone})` : ""}</p>
-                )}
+                  wind={d.night?.windSpeedKph != null ? f.wind(d.night.windSpeedKph, d.night.windDirection) : null}
+                  precip={d.night?.precipMm} f={f} />
+                <div className="daily-grid">
+                  <Detail label="Precipitation" value={
+                    [d.pop != null ? `${d.pop}%` : null,
+                     d.precipMm != null && d.precipMm > 0 ? f.precipitation(d.precipMm) : null].filter(Boolean).join(" · ") || "—"
+                  } />
+                  {(d.snowCm ?? 0) > 0 && <Detail label="Snow" value={f.snow(d.snowCm!)} />}
+                  {(d.iceMm ?? 0) > 0 && <Detail label="Ice" value={f.precipitation(d.iceMm!)} />}
+                  {d.maxGustKph != null && <Detail label="Max gusts" value={f.windSpeed(d.maxGustKph)} />}
+                  {d.thunderProb != null && <Detail label="Thunder" value={`${d.thunderProb}%`} />}
+                  {d.humidityRange && <Detail label="Humidity" value={`${Math.round(d.humidityRange[0] * 100)}–${Math.round(d.humidityRange[1] * 100)}%`} />}
+                  {d.cloudRange && <Detail label="Clouds" value={`${Math.round(d.cloudRange[0] * 100)}–${Math.round(d.cloudRange[1] * 100)}%`} />}
+                  {d.sunrise && d.sunset && <Detail label="Sun" value={`↑ ${clock(d.sunrise)} ↓ ${clock(d.sunset)}`} />}
+                </div>
+                {timeZone && <p className="fineprint muted">Times in {timeZone}.</p>}
               </div>
             )}
           </div>
@@ -80,15 +85,27 @@ export function DailyCard({ daily, f, timeZone }: { daily: DayPeriod[]; f: Forma
   );
 }
 
-function Half({ label, icon, text, wind }: { label: string; icon: DayPeriod["day"]["icon"]; text: string | null; wind: string | null }) {
+function Half({ label, icon, text, wind, precip, f }: {
+  // Half is missing when NWS didn't issue that part (tonight after sunset: day is null).
+  label: string; icon: IconSpec | null | undefined; text: string | null | undefined; wind: string | null; precip: number | null | undefined; f: Formatter;
+}) {
   if (!icon && !text) return null;
   return (
     <div className="daily-half">
       <WeatherIcon condition={icon} size={30} label={`${label}: ${text ?? ""}`} />
       <div>
         <strong>{label}</strong>
-        <span>{[text, wind].filter(Boolean).join(" · ")}</span>
+        <span>{[text, wind, precip != null && precip > 0 ? f.precipitation(precip) : null].filter(Boolean).join(" · ")}</span>
       </div>
     </div>
+  );
+}
+
+function Detail({ label, value }: { label: string; value: string }) {
+  return (
+    <span className="daily-detail">
+      <span className="muted">{label}</span>
+      <b>{value}</b>
+    </span>
   );
 }

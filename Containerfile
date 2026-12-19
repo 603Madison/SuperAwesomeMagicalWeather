@@ -38,6 +38,6 @@ VOLUME /data
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s CMD wget -qO /dev/null http://127.0.0.1:8080/api/health || exit 1
 LABEL org.opencontainers.image.title="SuperAwesomeMagicalWeather" \
-      org.opencontainers.image.description="Your own weather server: the Northvane web app over NOAA/NWS, with radar, alerts and air quality" \
+      org.opencontainers.image.description="Your own weather server: the SuperAwesomeMagicalWeather web app over NOAA/NWS, with radar, alerts and air quality" \
       org.opencontainers.image.licenses="GPL-3.0-only"
 ENTRYPOINT ["/sbin/tini", "--", "/opt/samw/bin/samw-server"]

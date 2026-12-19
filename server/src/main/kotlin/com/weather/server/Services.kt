@@ -1,0 +1,51 @@
+package com.weather.server
+
+import java.util.Properties
+
+/** Everything the server is made of, built once at start-up: config, the upstream client, the caches. */
+class Services(val config: ServerConfig) : AutoCloseable {
+    val upstream = Upstream(config.upstreamTimeoutMs)
+
+    /** All server-side caching lives here: nothing about visitors is persisted (docs/server-api.md). */
+    val cache = TtlCache()
+
+    val startedAt = System.currentTimeMillis()
+
+    override fun close() = upstream.close()
+
+    companion object {
+        /** One version for the whole project: the Android app's versionName, stamped by processResources. */
+        val version: String by lazy {
+            runCatching {
+                Properties().apply {
+                    Services::class.java.getResourceAsStream("/samw-version.properties")?.use(::load)
+                }.getProperty("version")
+            }.getOrNull()?.takeIf { it.isNotBlank() && !it.startsWith("\$") } ?: "dev"
+        }
+    }
+}
+
+/** Cache lifetimes from the contract, mirroring the mobile app's refresh throttles. */
+object CacheTtl {
+    const val FORECAST_MS = 10L * 60 * 1000
+    const val CURRENT_MS = 10L * 60 * 1000
+    const val ALERTS_MS = 5L * 60 * 1000
+    const val NOWCAST_MS = 5L * 60 * 1000
+    const val AIR_MS = 30L * 60 * 1000
+    const val AURORA_MS = 3L * 60 * 60 * 1000
+    const val GEO_MS = 24L * 60 * 60 * 1000
+
+    /** Daily-grain data (docs/server-api.md): the contract's stated lifetimes. */
+    const val HISTORY_MS = 60L * 60 * 1000
+    const val TIDES_MS = 60L * 60 * 1000
+    const val RIVERS_MS = 60L * 60 * 1000
+
+    /** Google bills per pollen request; the mobile client refreshes at most every 6 h (PollenPricing). */
+    const val POLLEN_MS = 6L * 60 * 60 * 1000
+
+    /** The radar clock: past frames are arithmetic, but the HRRR run now costs one IEM fetch. */
+    const val RADAR_MS = 10L * 60 * 1000
+
+    /** Grid metadata for a point barely ever changes (mobile caches it for two weeks). */
+    const val POINT_MS = 24L * 60 * 60 * 1000
+}

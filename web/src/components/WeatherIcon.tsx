@@ -1,8 +1,9 @@
 import { useId, type JSX } from "react";
 import type { IconSpec } from "../lib/types";
 
-// Colors straight from ui/WeatherIcon.kt; the drawing is the same set of primitives in a
-// 100×100 viewBox, so every fraction below matches the Compose code one-to-one (w*0.5 → 50).
+// Colors straight from the mobile app's ui/.../WeatherIcon.kt; the drawing is the same set of
+// primitives in a 100×100 viewBox, so every fraction below matches the Compose code one-to-one
+// (w*0.5 → 50).
 const SUN = "#FFC83D";
 const SUN_HOT = "#FF9F1C";
 const MOON = "#E8ECF5";

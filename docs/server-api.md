@@ -97,10 +97,15 @@ One call returning both, since NWS drives them from the same place:
    "precipMm":0.0,"snowCm":0.0,"iceMm":0.0,"windSpeedKph":17.7,"windGustKph":27.8,
    "windDirection":285,"humidity":0.66,"dewpointC":1.2,"skyCover":0.62,"thunderProb":null}],
  "daily":[{"date":"2026-12-18","sunrise":"2026-12-18T07:24","sunset":"2026-12-18T17:19",
-   "highC":9.4,"lowC":1.1,"pop":40,"precipMm":1.2,"snowCm":0.0,
-   "day":{"text":"...","icon":{...},"condition":"rain","windSpeedKph":24.1,"windDirection":180},
-   "night":{"text":"...","icon":{...},"condition":"cloudy","windSpeedKph":11.2,"windDirection":300}}]}
+   "highC":9.4,"lowC":1.1,"pop":40,"precipMm":1.2,"snowCm":0.0,"iceMm":0.0,
+   "maxGustKph":46.3,"thunderProb":30,"humidityRange":[0.55,0.92],"cloudRange":[0.1,0.8],
+   "day":{"text":"...","icon":{...},"condition":"rain","windSpeedKph":24.1,"windGustKph":38.9,"windDirection":180,"precipMm":1.1},
+   "night":{"text":"...","icon":{...},"condition":"cloudy","windSpeedKph":11.2,"windGustKph":20.4,"windDirection":300,"precipMm":0.1}}]}
 ```
+Daily `maxGustKph`, `thunderProb`, `humidityRange` and `cloudRange` come from the day's hourly
+periods and grid series (the mobile 7-day expander shows gusts, thunder, humidity range and cloud
+cover — same numbers, web layout). `day` or `night` is null when NWS didn't issue that half in the
+window (tonight's entry after sunset is night-only, like the app's "Tonight" period).
 Sunrise/sunset come from Open-Meteo (`https://api.open-meteo.com/v1/forecast?daily=sunrise,sunset`)
 for the place's time zone — keyless, already in the mobile app's API family.
 
@@ -131,17 +136,57 @@ With `SAMW_AIRNOW_KEY` set, AirNow observations/forecasts replace current/daily 
 Proxies `https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json`.
 → `{"bands":[{"timeTag":"2026-12-18T21:00Z","kp":5.3,"kind":"forecast"|"observed"|"estimated"}]}`
 
-### GET /api/radar/times
-Radar needs no server proxy for tiles (slippy PNGs), but the SPA needs the frame clock.
-Returns the 24 most recent 5-minute-aligned IEM NEXRAD frames plus the frame list the client
-should fetch:
+### GET /api/history?lat=&lon=&days=7
+Gridded observed history (mobile `core/.../history/AcisClient.kt`): POST
+`https://data.rcc-acis.org/GridData` `{"loc":"lon,lat","sdate":"...","edate":"...","elems":"maxt,mint,pcpn,snow","grid":"1","meta":["name","ll"]}`.
+°F→°C, inches→mm, snow inches→cm; `-999`→null; the in-progress day is included. `days` defaults
+to 7, clamped to 1..90 (the Outlook cards' frost/GDD approximations ask for ~60).
+→ `{"meta":{"name":"ATHENS 5 N","lon":-83.38,"lat":33.96},"days":[{"date":"2026-12-18","maxTC":12.2,"minTC":1.1,"precipMm":0.0,"snowCm":0.0},...]}`
+Powers "Did it rain?" (forecast vs observed) and the outlook ports' recent weather. Cache 1 h.
+
+### GET /api/tides?lat=&lon=
+NOAA CO-OPS (mobile `core/.../water/Water.kt`): nearest station
+`https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/tidepredstations.json?lat=&lon=&radius=25`,
+then `.../api/prod/datagetter?product=predictions&application=SuperAwesomeMagicalWeather&station=&begin_date=+HHmm&range=61&interval=hilo&datum=MLLW&units=metric&time_zone=gmt&format=json`
+and `product=water_temperature&date=latest`. No station within 25 km → `{"station":null}`.
+→ `{"station":{"id":"9414283","name":"The Battery, NY","distanceKm":3.2},"waterTempC":12.4,"events":[{"t":"2026-12-18T23:54:00Z","type":"high"|"low","heightM":2.31},...]}`
+The SPA formats heights/temperatures by unit and finds next/last. Cache 1 h.
+
+### GET /api/rivers?lat=&lon=
+USGS (mobile `Water.kt`): `https://api.waterdata.usgs.gov/ogcapi/v0/collections/latest-continuous/items?f=json&bbox={minlon},{minlat},{maxlon},{maxlat}&parameter_code=00060,00065,00010&limit=200`
+(bbox ~25 km; 00010 = water temp °C), names via `.../monitoring-locations/items?f=json&id={site}`;
+6-hour stage change via `.../collections/continuous/items?f=json&monitoring_location_id=&parameter_code=00065&time=PT6H&properties=time,value&skipGeometry=true&limit=100`
+for the nearest two gages. Sorted by distance, max 6.
+→ `{"gages":[{"id":"02215000","name":"HICKEY RUN AT ATHENS","distanceKm":4.1,"stageM":1.82,"stageChange6hM":0.05,"dischargeCms":3.4,"waterTempC":8.9,"observedAt":"2026-12-18T22:45:00Z"},...]}`
+Cache 1 h.
+
+### GET /api/pollen?lat=&lon=
+Only with `SAMW_POLLEN_KEY` (Google Pollen, header `X-Goog-Api-Key`):
+`https://pollen.googleapis.com/v1/forecast:lookup?location.latitude=%.2f&location.longitude=%.2f&days=5&languageCode=en&plantsDescription=false`.
+Without a key: `{"available":false}` (200 — the SPA hides pollen silently).
+→ `{"available":true,"days":[{"date":"2026-12-18","types":[{"code":"TREE","displayName":"Tree","index":4.2,"category":"High"}...]}...], "treeIndex":4.2,"grassIndex":1.0,"weedIndex":0.5}`
+(daily max per type; `treeIndex` etc. today, null when absent). Cache 6 h.
+
+### GET /api/radar/times — past frames, future cast & satellite
+Radar needs no server proxy for tiles (plain slippy PNGs the browser fetches itself), but the SPA
+needs the frame clock. Past: the 24 most recent 5-minute-aligned IEM NEXRAD composites.
 → `{"base":"https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0",
-"frames":[{"epochMs":1766103000000,"layer":"nexrad-n0q-900913-m05m","label":"20:50"}...],
-"maxZoom":7}`
-Tiles are `{base}/{layer}/{z}/{x}/{y}.png`. IEM's layer naming (as the mobile `radar/Radar.kt`
-uses): the plain `nexrad-n0q-900913` for :00 frames, `…-mNNm` (trailing `m`) for the other
-5-minute ticks. `label` is UTC `HH:MM`; the SPA formats frame times itself from `epochMs`. The
-latest frame may lag a few minutes; the client walks back until tiles load (IEM keeps ~24 h).
+"frames":[{"epochMs":1766103000000,"layer":"nexrad-n0q-900913-m05m","label":"20:50"},...]}`
+IEM's layer naming (as the mobile `radar/Radar.kt` uses): the plain `nexrad-n0q-900913` for :00
+frames, `…-mNNm` (trailing `m`) for the other 5-minute ticks. `label` is UTC `HH:MM`; the SPA
+formats frame times itself from `epochMs`. The latest frame may lag a few minutes; the client
+walks back until tiles load (IEM keeps ~24 h).
+
+Plus HRRR future-cast frames from IEM's pre-rendered tiles (the mobile app decodes GRIB2 itself;
+the web uses IEM's identical renderings):
+run metadata `GET https://mesonet.agron.iastate.edu/data/gis/images/4326/hrrr/refd_1080.json` →
+`model_init_utc`; frames at 15-minute offsets 15..180 (3 h), layer
+`hrrr::REFD-F{offset:0004}-{yyyyMMddHHmm of init}`, `epochMs = init + offset`, up to 12 future frames.
+If the run metadata is unreachable, `future` is `[]` (the SPA just loses the forecast tail).
+→ `..."future":[{"epochMs":...,"layer":"hrrr::REFD-F0015-202612182100","label":"21:15","isForecast":true},...],"maxZoom":7}`
+The full tile URL the SPA builds is `{base}/{layer}/{z}/{x}/{y}.png` for past and future alike.
+Cache 10 min. (Satellite underlay is deliberately not in this release: nowCOAST WMS would add a
+second external tile host to the CSP; IEM tiles cover what the web radar needs.)
 
 ## Environment variables (server)
 
@@ -154,6 +199,7 @@ latest frame may lag a few minutes; the client walks back until tiles load (IEM 
 | `SAMW_PUBLIC_URL` | unset | Shown in logs at startup |
 | `SAMW_OWM_KEY` | unset | OpenWeatherMap key → fallback source outside NWS coverage (mobile parity) |
 | `SAMW_AIRNOW_KEY` | unset | AirNow API key → preferred air-quality source |
+| `SAMW_POLLEN_KEY` | unset | Google Pollen key → the Outlook pollen card (hidden without it) |
 | `SAMW_UPSTREAM_TIMEOUT_MS` | `8000` | Per-upstream-call timeout |
 | `SAMW_JAVA_OPTS` | `-XX:MaxRAMPercentage=75 -XX:+UseSerialGC` | Container JVM flags |
 

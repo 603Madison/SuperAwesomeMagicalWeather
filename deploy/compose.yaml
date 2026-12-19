@@ -26,6 +26,7 @@ services:
       # Optional keyless-parity upgrades, the same services the mobile app offers (README › Sources):
       # SAMW_OWM_KEY:            # OpenWeatherMap: coverage outside the NWS grid
       # SAMW_AIRNOW_KEY:         # AirNow: preferred over the Open-Meteo CAMS air-quality model
+      # SAMW_POLLEN_KEY:         # Google Pollen: adds the Outlook pollen card (needs a billing-enabled key)
       # The server's time: only affects log timestamps.
       TZ: America/New_York
     healthcheck:

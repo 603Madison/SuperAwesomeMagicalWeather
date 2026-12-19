@@ -1,13 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { Pause, Play } from "lucide-react";
 import { activePlace, useSettings, useWeather } from "../lib/state";
 import { alertColor } from "../lib/theme";
-import type { RadarFrames } from "../lib/types";
-import { WeatherCard } from "../components/WeatherCard";
+import { alertCategory } from "../lib/api";
+import { alertSpot, describeSpot, parseRings } from "../lib/geo";
+import { Formatter } from "../lib/units";
+import type { RadarFrame, RadarFrames } from "../lib/types";
+import { instant } from "../lib/time";
 
-/** ui/WeatherColors.kt RadarLegend (dBZ → color), as a hard-stop CSS gradient for the legend bar. */
+/** The mobile ui/.../WeatherColors.kt RadarLegend (dBZ → color), as hard stops for the legend bar. */
 const DBZ: [number, string][] = [
   [5, "#04E9E7"], [10, "#019FF4"], [15, "#0300F4"], [20, "#02FD02"], [25, "#01C501"], [30, "#008E00"],
   [35, "#FDF802"], [40, "#E5BC00"], [45, "#FD9500"], [50, "#FD0000"], [55, "#D40000"], [60, "#BC0000"],
@@ -17,10 +20,14 @@ const legendGradient = `linear-gradient(90deg, ${DBZ.map(
   ([v, c]) => `${c} ${(((v - 5) / 65) * 100).toFixed(1)}%`,
 ).join(", ")})`;
 
-/** The IEM slippy path, e.g. …/1.0.0/nexrad-n0q-900913/nexrad-n0q-900913-m05/{z}/{x}/{y}.png */
+/** The IEM slippy path, e.g. …/1.0.0/nexrad-n0q-900913-m05m/{z}/{x}/{y}.png (past and future alike). */
 const tileUrl = (radar: RadarFrames, layer: string) => `${radar.base}/${layer}/{z}/{x}/{y}.png`;
 
 const reduceMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** Playback speeds; 800 ms is the mobile RadarViewModel ticker. */
+const SPEEDS = [1600, 800, 400] as const;
+const SPEED_LABEL = ["0.5×", "1×", "2×"];
 
 function frameLabel(epochMs: number, timeZone: string | null): string {
   try {
@@ -32,11 +39,14 @@ function frameLabel(epochMs: number, timeZone: string | null): string {
 }
 
 /**
- * The Radar tab: a Leaflet map with only the IEM NEXRAD overlay (the server's CSP allows no other
- * external imagery), a frame slider with play/pause, an opacity crossfade between frames, the dBZ
- * legend, and active alert polygons tinted by category.
+ * The Radar workspace: a full-bleed map under the top bar with a 320 px alerts panel you can
+ * fly from, a floating playback pill (play/pause, speed, frame slider, Past/Future, Latest) and
+ * the dBZ legend as a corner card. Space toggles play, ←/→ step frames. The overlay keeps the
+ * past frames the mobile ticker animates and adds the contract's HRRR future frames after a
+ * "now" tick; alert polygons are an independent vector layer, so future frames don't touch them.
  */
 export function Radar() {
+  const units = useSettings((s) => s.units);
   const places = useSettings((s) => s.places);
   const active = useSettings((s) => s.active);
   const radar = useWeather((s) => s.radar);
@@ -44,6 +54,7 @@ export function Radar() {
   const placeInfo = useWeather((s) => s.place);
   const refreshRadar = useWeather((s) => s.refreshRadar);
   const home = useMemo(() => activePlace({ places, active }), [places, active]);
+  const f = useMemo(() => new Formatter(units), [units]);
   const zone = placeInfo?.timeZone ?? null;
 
   const hostRef = useRef<HTMLDivElement>(null);
@@ -52,22 +63,24 @@ export function Radar() {
   const urlsRef = useRef<[string, string]>(["", ""]);
   const shownRef = useRef(0);
   const shapesRef = useRef<L.Layer | null>(null);
-  const [index, setIndex] = useState(0);
+  const pinRef = useRef<L.CircleMarker | null>(null);
+  const [pos, setPos] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [speed, setSpeed] = useState(1);
   const touched = useRef(false);
 
-  // Frames chronological: the slider walks 5-minute steps toward the latest, selected last.
-  const frames = useMemo(
-    () => (radar ? [...radar.frames].sort((a, b) => a.epochMs - b.epochMs) : []),
-    [radar],
-  );
+  // One timeline: past frames first, then the HRRR future-cast frames; chronological within each.
+  const past = useMemo(() => (radar ? [...radar.frames].sort((a, b) => a.epochMs - b.epochMs) : []), [radar]);
+  const future = useMemo(() => (radar?.future ? [...radar.future].sort((a, b) => a.epochMs - b.epochMs) : []), [radar]);
+  const all = useMemo<RadarFrame[]>(() => [...past, ...future], [past, future]);
+  const nowBoundary = past.length; // index of the first future frame
+  const frame = all[Math.min(pos, all.length - 1)];
 
   useEffect(() => {
     if (!radar && !useWeather.getState().loading) void refreshRadar();
   }, [radar, refreshRadar]);
 
-  // Build the map once; the two tile layers are created lazily with the first frame and
-  // alternate, so a new frame fades over the old one.
+  // Build the map once; the two tile layers alternate for the crossfade.
   useEffect(() => {
     if (!hostRef.current || mapRef.current) return;
     const map = L.map(hostRef.current, {
@@ -76,33 +89,47 @@ export function Radar() {
       zoomSnap: 0.5,
       maxZoom: useWeather.getState().radar?.maxZoom ?? 7,
       attributionControl: true,
-      zoomControl: true,
+      zoomControl: false, // placed top-right below, so the dBZ card keeps the bottom-left corner
     });
+    L.control.zoom({ position: "topright" }).addTo(map);
     map.attributionControl.addAttribution("Radar: NOAA/NWS via IEM");
     mapRef.current = map;
     return () => {
       map.remove();
       mapRef.current = null;
       layersRef.current = null;
+      pinRef.current = null;
     };
-    // Rebuilding on radar/place identity churns the map; refs below keep the live values instead.
+    // Rebuilding on radar/place churn would flash the map; refs below keep the live values.
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Follow the place: recenter (keep the user's zoom/pan otherwise) and park the pin on it.
+  // Deliberately not keyed on `radar` — new frames must not yank the map around.
   useEffect(() => {
     const map = mapRef.current;
-    if (map && home) map.setView([home.lat, home.lon], map.getZoom(), { animate: !reduceMotion() });
-  }, [home, radar]);
+    if (!map || !home) return;
+    map.setView([home.lat, home.lon], map.getZoom(), { animate: !reduceMotion() });
+    pinRef.current?.remove();
+    pinRef.current = L.circleMarker([home.lat, home.lon], {
+      radius: 6, color: "#ffffff", weight: 2, fillColor: "#2563EB", fillOpacity: 1,
+    }).addTo(map).bindTooltip("You", { permanent: false, direction: "top" });
+  }, [home]);
 
-  // Start on the newest frame; IEM keeps ~24 h, the contract returns the latest 24 ticks.
+  // Frames age on a 5-minute tick (docs /api/radar/times); the app-wide 10-min refresh is not enough.
   useEffect(() => {
-    if (frames.length > 0 && !touched.current) setIndex(frames.length - 1);
-  }, [frames.length]);
+    const timer = window.setInterval(() => void refreshRadar(), 5 * 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, [refreshRadar]);
+
+  // Start on the newest past frame; IEM keeps ~24 h and the latest frame may lag a few minutes.
+  useEffect(() => {
+    if (past.length > 0 && !touched.current) setPos(past.length - 1);
+  }, [past.length]);
 
   // Point both layers at the selected frame and swap opacities (crossfade unless motion is reduced).
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !radar || frames.length === 0) return;
-    const frame = frames[Math.min(index, frames.length - 1)];
+    if (!map || !radar || all.length === 0) return;
     const url = tileUrl(radar, frame.layer);
     if (!layersRef.current) {
       const opts = { maxZoom: radar.maxZoom ?? 7 };
@@ -117,106 +144,160 @@ export function Radar() {
     const layers = layersRef.current;
     const shown = shownRef.current;
     if (urlsRef.current[shown] === url) return;
-    const active = layers[shown];
+    const live = layers[shown];
     const idle = layers[shown === 0 ? 1 : 0];
     const swap = () => {
       idle.setOpacity(1);
-      active.setOpacity(0);
+      live.setOpacity(0);
       shownRef.current = shown === 0 ? 1 : 0;
     };
     idle.setUrl(url);
     urlsRef.current[shown === 0 ? 1 : 0] = url;
     if (reduceMotion()) swap();
     else idle.once("load", swap);
-  }, [index, radar, frames]);
+  }, [pos, radar, all, frame]);
 
-  // Alert polygons, one layer per alert so each keeps its category color (AlertsScreen parity).
+  // Alert polygons: one vector layer per alert so each keeps its category color (parity with the
+  // mobile AlertsScreen; independent of which frame the raster shows).
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     shapesRef.current?.remove();
     const group = L.layerGroup();
-    for (const alert of alerts.filter((a) => a.geometry?.type)) {
+    let any = false;
+    for (const alert of alerts) {
+      if (!alert.geometry?.type) continue;
       const color = alertColor(alert);
       L.geoJSON(
         { type: "Feature", properties: {}, geometry: alert.geometry as unknown as GeoJSON.Geometry } as GeoJSON.Feature,
         { style: { color, weight: 1.5, fillColor: color, fillOpacity: 0.08 } },
       ).addTo(group);
+      any = true;
     }
-    if (alerts.some((a) => a.geometry?.type)) {
-      shapesRef.current = group.addTo(map);
-    } else {
-      shapesRef.current = null;
-    }
-  }, [alerts, radar]);
+    shapesRef.current = any ? group.addTo(map) : null;
+  }, [alerts]);
 
-  // Play: walk the frames like the mobile RadarViewModel ticker.
+  // Play: loop within the current segment (past frames, or the future tail).
   useEffect(() => {
-    if (!playing || frames.length === 0) return;
-    const timer = window.setInterval(() => setIndex((i) => (i + 1) % frames.length), 800);
+    if (!playing || all.length === 0) return;
+    const from = pos >= nowBoundary ? nowBoundary : 0;
+    const to = pos >= nowBoundary ? all.length - 1 : nowBoundary - 1;
+    if (to < from) return;
+    const timer = window.setInterval(
+      () => setPos((i) => (i >= to || i < from ? from : i + 1)),
+      SPEEDS[speed],
+    );
     return () => window.clearInterval(timer);
-  }, [playing, frames.length]);
+  }, [playing, speed, all.length, nowBoundary, pos >= nowBoundary]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!home) return <p className="muted pad">Pick a place first on the Today tab.</p>;
+  // Keyboard: space = play/pause, ←/→ = step frames (r and the tab keys are handled app-wide).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
+      if (target?.isContentEditable) return;
+      if (e.key === " ") { e.preventDefault(); setPlaying((p) => !p); }
+      else if (e.key === "ArrowRight") { e.preventDefault(); touched.current = true; setPlaying(false); setPos((i) => Math.min(i + 1, all.length - 1)); }
+      else if (e.key === "ArrowLeft") { e.preventDefault(); touched.current = true; setPlaying(false); setPos((i) => Math.max(i - 1, 0)); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [all.length]);
 
-  const current = frames[Math.min(index, frames.length - 1)];
-  const latest = frames[frames.length - 1];
+  if (!home) return <p className="muted pad">Add a place first (⌘K).</p>;
+  const inFuture = pos >= nowBoundary && future.length > 0;
+  const isLatest = pos === nowBoundary - 1;
+
+  const flyToAlert = (alert: (typeof alerts)[number]) => {
+    const rings = parseRings(alert.geometry);
+    if (!rings || !mapRef.current) return;
+    const pts = rings.flat().map((p) => [p.lat, p.lon] as [number, number]);
+    mapRef.current.flyToBounds(L.latLngBounds(pts).pad(0.15), { duration: reduceMotion() ? 0 : 0.6 });
+  };
 
   return (
-    <div className="stack">
-      <div className="radar-frame">
-        <div ref={hostRef} className="leaflet-host" role="application" aria-label={`NEXRAD radar near ${home.nickname}`} />
+    <div className="radar-layout">
+      <div className="radar-map">
+        <div ref={hostRef} className="radar-host" role="application" aria-label={`NEXRAD radar near ${home.nickname}`} />
+
+        {all.length === 0 && (
+          <div className="radar-empty muted">{useWeather.getState().loading ? "Loading radar frames…" : "Radar frames aren't available right now."}</div>
+        )}
+
+        <div className="dbz-card" aria-hidden="true">
+          <p>dBZ</p>
+          <div className="dbz-bar" style={{ backgroundImage: legendGradient }} />
+          <div className="dbz-ticks">
+            {DBZ.map(([v], i) => (i % 3 === 0 ? <span key={v}>{v}</span> : null))}
+          </div>
+          <p className="fineprint">Reflectivity (dBZ) · NOAA/NWS via IEM</p>
+        </div>
+
+        {all.length > 0 && (
+          <div className="radar-pill" role="group" aria-label="Radar playback">
+            <button type="button" className="icon-button" aria-label={playing ? "Pause animation (space)" : "Play animation (space)"} onClick={() => setPlaying((p) => !p)}>
+              {playing ? <Pause size={17} /> : <Play size={17} />}
+            </button>
+            <button type="button" className="radar-speed" onClick={() => setSpeed((s) => (s + 1) % SPEEDS.length)} title="Playback speed" aria-label={`Playback speed ${SPEED_LABEL[speed]}`}>
+              {SPEED_LABEL[speed]}
+            </button>
+            <div className="radar-slider" style={{ "--boundary": `${nowBoundary > 1 ? ((nowBoundary - 0.5) / (all.length - 1)) * 100 : 0}%` } as CSSProperties}>
+              <input
+                type="range"
+                min={0}
+                max={all.length - 1}
+                value={Math.min(pos, all.length - 1)}
+                onChange={(e) => { touched.current = true; setPlaying(false); setPos(Number(e.target.value)); }}
+                aria-label="Radar frame time"
+              />
+              <div className="radar-times">
+                <span>{frame ? frameLabel(frame.epochMs, zone) : ""}</span>
+                <span className={`radar-state ${isLatest ? "latest" : ""} ${inFuture ? "future" : ""}`}>
+                  {isLatest ? "Latest" : inFuture ? "Forecast" : "Past"}
+                </span>
+              </div>
+            </div>
+            <div className="radar-seg" role="group" aria-label="Past or future frames">
+              <button type="button" className={!inFuture ? "on" : ""} onClick={() => { setPlaying(false); setPos(Math.max(nowBoundary - 1, 0)); }}>Past</button>
+              <button type="button" className={inFuture ? "on" : ""} disabled={future.length === 0}
+                title={future.length === 0 ? "No future run available" : "HRRR forecast frames"}
+                onClick={() => { setPlaying(false); setPos(nowBoundary); }}>Future</button>
+            </div>
+            <button type="button" className="text-button" onClick={() => { setPlaying(false); setPos(nowBoundary - 1); }} disabled={isLatest}>
+              Latest
+            </button>
+          </div>
+        )}
       </div>
-      {!radar || frames.length === 0 ? (
-        <p className="muted">Radar frames aren't available right now.</p>
-      ) : (
-        <WeatherCard
-          title="Past hour"
-          action={
-            <div className="radar-controls">
-              <button
-                type="button"
-                className="icon-button"
-                aria-label={playing ? "Pause animation" : "Play animation"}
-                onClick={() => setPlaying((p) => !p)}
-              >
-                {playing ? <Pause size={16} /> : <Play size={16} />}
-              </button>
-              <button
-                type="button"
-                className="text-button"
-                onClick={() => { setPlaying(false); setIndex(frames.length - 1); }}
-                disabled={index === frames.length - 1}
-              >
-                Latest
-              </button>
-            </div>
-          }
-        >
-          <div className="radar-slider-row">
-            <input
-              type="range"
-              min={0}
-              max={frames.length - 1}
-              value={Math.min(index, frames.length - 1)}
-              onChange={(e) => { touched.current = true; setPlaying(false); setIndex(Number(e.target.value)); }}
-              aria-label="Radar frame time"
-            />
-            <span className="radar-time" aria-live="polite">
-              {current ? frameLabel(current.epochMs, zone) : ""}
-              {index === frames.length - 1 && current ? " · latest" : ""}
-            </span>
-            {latest && <span className="muted fineprint">Frames every 5 min, latest {frameLabel(latest.epochMs, zone)}</span>}
-          </div>
-          <div className="dbz-legend" aria-hidden="true">
-            <div className="dbz-bar" style={{ backgroundImage: legendGradient }} />
-            <div className="dbz-ticks">
-              {DBZ.map(([v], i) => (i % 3 === 0 ? <span key={v}>{v}</span> : null))}
-            </div>
-            <p className="fineprint muted">Reflectivity (dBZ) · Radar: NOAA/NWS via IEM</p>
-          </div>
-        </WeatherCard>
-      )}
+
+      <aside className="radar-alerts" aria-label="Active alerts">
+        <h2>Active alerts <span className="muted">{alerts.length}</span></h2>
+        {alerts.length === 0 ? (
+          <p className="muted">Nothing is in effect for {home.nickname}. Radar runs every 5 minutes.</p>
+        ) : (
+          <ul>
+            {[...alerts]
+              .sort((a, b) => ORDER.indexOf(alertCategory(a)) - ORDER.indexOf(alertCategory(b)))
+              .map((alert) => {
+                const color = alertColor(alert);
+                const spot = describeSpot(alertSpot(alert, { lat: home.lat, lon: home.lon }), alert, f);
+                const until = alert.ends ?? alert.expires;
+                return (
+                  <li key={alert.id}>
+                    <button type="button" className="radar-alert" style={{ borderLeftColor: color }} onClick={() => flyToAlert(alert)}>
+                      <span className="radar-alert-event" style={{ color }}>{alert.event}</span>
+                      {spot && <span className="radar-alert-spot">{spot}</span>}
+                      {until && <span className="muted fineprint">Until {instant(until, zone)} →</span>}
+                    </button>
+                  </li>
+                );
+              })}
+          </ul>
+        )}
+        <p className="fineprint muted">Click an alert to fly to its area. Storm-based polygons from NWS.</p>
+      </aside>
     </div>
   );
 }
+
+const ORDER = ["warning", "watch", "advisory", "statement", "other"];

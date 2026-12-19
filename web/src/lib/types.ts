@@ -1,5 +1,6 @@
 // Interfaces mirroring docs/server-api.md exactly; the server emits metric-only JSON
-// (°C, km/h, mm, hPa, km) and formats at render, like core/.../model/Units.kt does on mobile.
+// (°C, km/h, mm, hPa, km) and formats at render, like the mobile app's
+// core/.../model/Units.kt does.
 
 /** Raw NWS icon codes parsed server-side (docs "Icons and conditions"). */
 export interface IconCode {
@@ -12,7 +13,7 @@ export interface IconSpec {
   codes: IconCode[];
 }
 
-/** The higher-rank of the icon codes; drives the hero sky gradient (ui/WeatherColors.kt). */
+/** The higher-rank of the icon codes; drives the hero sky gradient (mobile ui/.../WeatherColors.kt). */
 export type Condition =
   | "tornado" | "hurricane" | "tropical_storm" | "blizzard" | "thunderstorm" | "snow" | "wintry_mix"
   | "rain" | "showers" | "fog" | "haze" | "smoke" | "dust" | "wind" | "cloudy" | "mostly_cloudy"
@@ -26,7 +27,8 @@ export interface Health {
 
 export interface Meta {
   version: string;
-  keys: { owm: boolean; airnow: boolean };
+  /** keys.pollen gates the pollen card; without it /api/pollen answers available:false. */
+  keys: { owm: boolean; airnow: boolean; pollen?: boolean };
 }
 
 export interface GeoResult {
@@ -97,7 +99,9 @@ export interface DayHalf {
   icon: IconSpec | null;
   condition: Condition | null;
   windSpeedKph: number | null;
+  windGustKph: number | null;
   windDirection: number | null;
+  precipMm: number | null;
 }
 
 export interface DayPeriod {
@@ -109,8 +113,16 @@ export interface DayPeriod {
   pop: number | null;
   precipMm: number | null;
   snowCm: number | null;
-  day: DayHalf;
-  night: DayHalf;
+  iceMm: number | null;
+  /** New daily fields (docs /api/forecast): the 7-day expander shows these. */
+  maxGustKph: number | null;
+  thunderProb: number | null;
+  humidityRange: [number, number] | null;
+  cloudRange: [number, number] | null;
+  // Either half can be null: today's entry is "Tonight"-style (night only) after its day
+  // period has passed, and a far-out first/last period can lack a night.
+  day: DayHalf | null;
+  night: DayHalf | null;
 }
 
 export interface ForecastResponse {
@@ -119,6 +131,7 @@ export interface ForecastResponse {
   daily: DayPeriod[];
 }
 
+/** GeoJSON Polygon/MultiPolygon geometry of a storm-based alert area. */
 export interface AlertGeometry {
   type: string;
   coordinates: unknown;
@@ -185,14 +198,88 @@ export interface AuroraResponse {
   bands: AuroraBand[];
 }
 
+/** Gridded ACIS observations (docs /api/history); the in-progress day is included. */
+export interface HistoryDay {
+  date: string;
+  maxTC: number | null;
+  minTC: number | null;
+  precipMm: number | null;
+  snowCm: number | null;
+}
+
+export interface HistoryResponse {
+  meta: { name?: string | null; lon?: number | null; lat?: number | null };
+  days: HistoryDay[];
+}
+
+/** NOAA CO-OPS predictions (docs /api/tides); event times are absolute UTC. */
+export interface TideStation {
+  id: string;
+  name: string;
+  distanceKm: number;
+}
+
+export interface TideEvent {
+  t: string;
+  type: "high" | "low";
+  heightM: number;
+}
+
+export interface TidesResponse {
+  station: TideStation | null;
+  waterTempC: number | null;
+  events: TideEvent[];
+}
+
+/** USGS gages, sorted by distance, max 6 (docs /api/rivers). dischargeCms is m³/s. */
+export interface RiverGage {
+  id: string;
+  name: string;
+  distanceKm: number;
+  stageM: number | null;
+  stageChange6hM: number | null;
+  dischargeCms: number | null;
+  waterTempC: number | null;
+  observedAt: string | null;
+}
+
+export interface RiversResponse {
+  gages: RiverGage[];
+}
+
+/** Google Pollen (docs /api/pollen); hidden entirely when available:false. */
+export interface PollenType {
+  code: string;
+  displayName: string;
+  index: number | null;
+  category: string | null;
+}
+
+export interface PollenDay {
+  date: string;
+  types: PollenType[];
+}
+
+export interface PollenResponse {
+  available: boolean;
+  days?: PollenDay[];
+  treeIndex?: number | null;
+  grassIndex?: number | null;
+  weedIndex?: number | null;
+}
+
 export interface RadarFrame {
   epochMs: number;
   layer: string;
   label: string;
+  /** Set on the HRRR future-cast frames (docs /api/radar/times). */
+  isForecast?: boolean;
 }
 
 export interface RadarFrames {
   base: string;
   frames: RadarFrame[];
+  /** Up to 12 frames ahead of now (15-minute offsets); empty when the HRRR run metadata is unreachable. */
+  future?: RadarFrame[];
   maxZoom: number;
 }

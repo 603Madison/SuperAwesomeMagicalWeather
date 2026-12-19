@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BrowserRouter, NavLink, Route, Routes, useLocation } from "react-router-dom";
-import { CalendarDays, Check, ChevronDown, Home, MapPin, Radar as RadarIcon, RefreshCw, Settings as SettingsIcon, TriangleAlert } from "lucide-react";
-import { activePlace, sortedPlaces, useIsDark, useSettings, useWeather } from "./lib/state";
+import { BrowserRouter, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { CalendarDays, Home, Radar as RadarIcon, TriangleAlert } from "lucide-react";
+import { activePlace, useIsDark, useSettings, useWeather } from "./lib/state";
 import { applyBackdrop, applyPalette, hasWarningLevel, skyGradient, warningGradient } from "./lib/theme";
+import { Formatter } from "./lib/units";
 import type { Condition } from "./lib/types";
+import { Rail } from "./components/Rail";
+import { TopBar } from "./components/TopBar";
+import { PlacePalette } from "./components/PlacePalette";
 import { Today } from "./pages/Today";
 import { Radar } from "./pages/Radar";
 import { Outlook } from "./pages/Outlook";
@@ -11,11 +15,12 @@ import { Alerts } from "./pages/Alerts";
 import { Places } from "./pages/Places";
 import { Settings } from "./pages/Settings";
 
-/** Mobile parity: shared/.../data/WeatherService.kt refreshes the full forecast every 10 minutes. */
+/** Mobile parity: the shared/.../data/WeatherService.kt full refresh runs every 10 minutes. */
 const REFRESH_MS = 10 * 60 * 1000;
 
+/** The four tabs; 1–4 are the app-wide keyboard shortcuts (also listed in Settings). */
 const TABS = [
-  { to: "/", label: "Today", icon: Home },
+  { to: "/today", label: "Today", icon: Home },
   { to: "/radar", label: "Radar", icon: RadarIcon },
   { to: "/outlook", label: "Outlook", icon: CalendarDays },
   { to: "/alerts", label: "Alerts", icon: TriangleAlert },
@@ -29,35 +34,81 @@ export function App() {
   );
 }
 
+/** "/" is Today, with the query intact so deep links (…?lat=&lon=&name=) keep working. */
+function TodayRedirect() {
+  const location = useLocation();
+  return <Navigate to={{ pathname: "/today", search: location.search }} replace />;
+}
+
 function Root() {
   const places = useSettings((s) => s.places);
   const active = useSettings((s) => s.active);
+  const railCollapsed = useSettings((s) => s.railCollapsed);
+  const units = useSettings((s) => s.units);
   const current = useWeather((s) => s.current);
   const forecast = useWeather((s) => s.forecast);
   const alerts = useWeather((s) => s.alerts);
   const refresh = useWeather((s) => s.refresh);
+  const fetchedAt = useWeather((s) => s.fetchedAt);
   const dark = useIsDark();
   const location = useLocation();
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const [palette, setPalette] = useState(false);
   const warning = hasWarningLevel(alerts);
   const home = useMemo(() => activePlace({ places, active }), [places, active]);
+  const f = useMemo(() => new Formatter(units), [units]);
 
   useEffect(() => applyPalette(dark, warning), [dark, warning]);
 
   // The full-screen sky: transparent scaffold over the condition gradient, like the mobile Backdrop.
   useEffect(() => {
     const condition: Condition = current?.condition ?? forecast?.daily[0]?.day?.condition ?? "unknown";
-    const hour = new Date().getHours();
-    const isDay = current?.isNight != null ? !current.isNight : hour >= 6 && hour < 20;
+    const isDay = current?.isNight != null ? !current.isNight : new Date().getHours() >= 6 && new Date().getHours() < 20;
     const [top, bottom] = warning ? warningGradient(dark) : skyGradient(condition, isDay, dark);
     applyBackdrop(top, bottom);
   }, [current, forecast, dark, warning]);
 
-  // Load on place change, then keep it fresh on the mobile's 10-minute cadence.
-  const placeKey = home ? `${home.nickname}|${home.lat}|${home.lon}` : "";
+  // Deep links: ?lat=&lon=&name= is honored once on load — switch to the matching saved place,
+  // or add the shared one so it behaves like a place of its own (shareable URLs).
+  const linkedRef = useRef(false);
+  useEffect(() => {
+    if (linkedRef.current) return;
+    linkedRef.current = true;
+    const lat = Number(params.get("lat"));
+    const lon = Number(params.get("lon"));
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
+    const st = useSettings.getState();
+    const k = Math.cos((lat * Math.PI) / 180);
+    const match = st.places.find((p) => Math.hypot(p.lat - lat, (p.lon - lon) * k) < 0.01);
+    if (match) {
+      if (st.active !== match.nickname) st.setActive(match.nickname);
+    } else {
+      st.addPlace({ nickname: params.get("name")?.trim() || `${lat.toFixed(2)}, ${lon.toFixed(2)}`, lat, lon });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Keep the URL in sync with the active place so any view is shareable.
   useEffect(() => {
     if (!home) return;
+    const next = { lat: home.lat.toFixed(4), lon: home.lon.toFixed(4), name: home.nickname };
+    if (params.get("lat") === next.lat && params.get("lon") === next.lon && params.get("name") === next.name) return;
+    setParams(next, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [home?.nickname, home?.lat, home?.lon]);
+
+  // Load on place change, then keep it fresh on the mobile's 10-minute cadence. If a switch
+  // lands mid-load, the effect re-runs when `loading` clears and fetches what's missing.
+  const placeKey = home ? `${home.nickname}|${home.lat}|${home.lon}` : "";
+  const loading = useWeather((s) => s.loading);
+  useEffect(() => {
+    if (!home || loading) return;
+    const key = `${home.lat.toFixed(4)},${home.lon.toFixed(4)}`;
+    if (useWeather.getState().lastKey === key) return;
     void refresh(home.lat, home.lon);
-  }, [placeKey]); // eslint-disable-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [placeKey, loading]);
 
   useEffect(() => {
     if (!home) return;
@@ -66,125 +117,82 @@ function Root() {
       if (p) void refresh(p.lat, p.lon);
     }, REFRESH_MS);
     return () => window.clearInterval(timer);
-  }, [placeKey]); // eslint-disable-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [placeKey]);
 
-  const isDetailPage = location.pathname === "/places" || location.pathname === "/settings";
-  return (
-    <div className="app">
-      <div className="backdrop" aria-hidden="true" />
-      <TopBar />
-      <main className="content" aria-live="polite">
-        <Routes>
-          <Route path="/" element={<Today />} />
-          <Route path="/radar" element={<Radar />} />
-          <Route path="/outlook" element={<Outlook />} />
-          <Route path="/alerts" element={<Alerts />} />
-          <Route path="/places" element={<Places />} />
-          <Route path="/settings" element={<Settings />} />
-          <Route path="*" element={<Today />} />
-        </Routes>
-      </main>
-      {/* Mirrors StratusRoot.kt: the NavigationBar shows on the four tabs, not on pushed pages. */}
-      {!isDetailPage && (
-        <nav className="bottom-nav" aria-label="Main">
-          {TABS.map(({ to, label, icon: Icon }) => (
-            <NavLink key={to} to={to} end={to === "/"} className="tab">
-              {({ isActive }) => (
-                <span className="tab-inner" aria-current={isActive ? "page" : undefined}>
-                  <span className="tab-icon">
-                    {label === "Alerts" && alerts.length > 0 && <span className="badge">{alerts.length}</span>}
-                    <Icon size={22} />
-                  </span>
-                  {label}
-                </span>
-              )}
-            </NavLink>
-          ))}
-        </nav>
-      )}
-    </div>
-  );
-}
-
-/** The top bar: location switcher (saved places) + refresh + gear, over the transparent scaffold. */
-function TopBar() {
-  const places = useSettings((s) => s.places);
-  const active = useSettings((s) => s.active);
-  const setActive = useSettings((s) => s.setActive);
-  const loading = useWeather((s) => s.loading);
-  const refresh = useWeather((s) => s.refresh);
-  const home = useMemo(() => activePlace({ places, active }), [places, active]);
-  const [open, setOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-
+  // Rail mini temperatures are fetched lazily, once the main bundle of work settles.
   useEffect(() => {
-    if (!open) return;
-    const onDocClick = (e: MouseEvent) => {
-      if (!menuRef.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", onDocClick);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDocClick);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
+    if (fetchedAt == null) return;
+    void useWeather.getState().refreshRailTemps();
+  }, [fetchedAt]);
 
-  const list = sortedPlaces(places);
+  // Tab title: "68° Mostly Clear · Athens, GA".
+  useEffect(() => {
+    const text = current?.text ?? (current?.condition ? current.condition.replace(/_/g, " ") : null);
+    const name = home?.nickname ?? "";
+    document.title = current?.temperatureC != null && text
+      ? `${f.temperature(current.temperatureC)} ${text.charAt(0).toUpperCase() + text.slice(1)}${name ? ` · ${name}` : ""}`
+      : name ? `${name} · SuperAwesomeMagicalWeather` : "SuperAwesomeMagicalWeather — Weather";
+  }, [current, home, f]);
+
+  // App-wide shortcuts (Radar adds its own; typing and modifier chords never trigger).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const typing = !!target && (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable);
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPalette((v) => !v);
+        return;
+      }
+      if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "Escape") { setPalette(false); return; }
+      if (palette) return;
+      if (e.key === "r" || e.key === "R") {
+        const p = activePlace(useSettings.getState());
+        if (p) void refresh(p.lat, p.lon);
+      } else if (["1", "2", "3", "4"].includes(e.key)) {
+        navigate(TABS[Number(e.key) - 1].to);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [palette, navigate, refresh]);
+
+  const isRadar = location.pathname === "/radar";
   return (
-    <header className="top-bar">
-      <div className="location-switch" ref={menuRef}>
-        <button
-          type="button"
-          className="location-button"
-          aria-haspopup="menu"
-          aria-expanded={open}
-          disabled={list.length === 0}
-          onClick={() => setOpen((v) => !v)}
-        >
-          <MapPin size={16} aria-hidden="true" />
-          <span className="location-name">{home?.nickname ?? "Northvane"}</span>
-          {list.length > 0 && <ChevronDown size={16} aria-label="Switch location" />}
-        </button>
-        {open && (
-          <div className="menu" role="menu">
-            {list.map((p) => (
-              <button
-                key={p.nickname}
-                type="button"
-                role="menuitemradio"
-                aria-checked={p.nickname === home?.nickname}
-                className="menu-item"
-                onClick={() => { setActive(p.nickname); setOpen(false); }}
-              >
-                {p.nickname}
-                {p.nickname === home?.nickname && <Check size={15} aria-label="Selected" />}
-              </button>
-            ))}
-            <hr />
-            <NavLink to="/places" className="menu-item" onClick={() => setOpen(false)}>
-              Manage places…
-            </NavLink>
-          </div>
-        )}
+    <div className={`shell ${railCollapsed ? "rail-collapsed" : ""}`}>
+      <div className="backdrop" aria-hidden="true" />
+      <Rail onSearch={() => setPalette(true)} f={f} />
+      <div className="frame">
+        <TopBar onToggleRail={() => useSettings.getState().setRailCollapsed(!railCollapsed)} />
+        <main className={`content ${isRadar ? "content-fill" : ""}`} aria-live="polite">
+          <Routes>
+            <Route path="/" element={<TodayRedirect />} />
+            <Route path="/today" element={<Today onSearch={() => setPalette(true)} />} />
+            <Route path="/radar" element={<Radar />} />
+            <Route path="/outlook" element={<Outlook />} />
+            <Route path="/alerts" element={<Alerts />} />
+            <Route path="/places" element={<Places />} />
+            <Route path="/settings" element={<Settings />} />
+            <Route path="*" element={<Navigate to="/today" replace />} />
+          </Routes>
+        </main>
       </div>
-      <div className="top-actions">
-        {home && (
-          <button
-            type="button"
-            className="icon-button"
-            aria-label="Refresh weather"
-            disabled={loading}
-            onClick={() => void refresh(home.lat, home.lon)}
-          >
-            <RefreshCw size={18} className={loading ? "spin" : undefined} />
-          </button>
-        )}
-        <NavLink to="/settings" className="icon-button" aria-label="Settings">
-          <SettingsIcon size={18} />
-        </NavLink>
-      </div>
-    </header>
+      <nav className="bottom-nav" aria-label="Main">
+        {TABS.map(({ to, label, icon: Icon }) => (
+          <NavLink key={to} to={to} className={({ isActive }) => `tab ${isActive ? "on" : ""}`}>
+            <span className="tab-inner">
+              <span className="tab-icon">
+                {label === "Alerts" && alerts.length > 0 && <span className="badge">{alerts.length}</span>}
+                <Icon size={21} />
+              </span>
+              {label}
+            </span>
+          </NavLink>
+        ))}
+      </nav>
+      {palette && <PlacePalette onClose={() => setPalette(false)} />}
+    </div>
   );
 }

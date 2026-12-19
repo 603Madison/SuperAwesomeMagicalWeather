@@ -42,7 +42,7 @@ kotlin {
 }
 
 application {
-    mainClass.set("app.northvane.server.MainKt")
+    mainClass.set("com.weather.server.MainKt")
     applicationName = "samw-server"
 }
 

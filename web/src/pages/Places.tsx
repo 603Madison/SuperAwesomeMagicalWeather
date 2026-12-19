@@ -39,7 +39,7 @@ export function Places() {
   };
 
   return (
-    <div className="stack">
+    <div className="stack panel-page">
       <WeatherCard title="Add a place">
         <PlaceSearch onPick={(r) => { addPlace({ nickname: placeNickname(r), lat: r.lat, lon: r.lon }); }} autoFocus />
         <button type="button" className="primary-button" onClick={() => void useMyLocation()}>

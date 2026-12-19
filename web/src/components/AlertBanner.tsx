@@ -1,9 +1,11 @@
 import { Link } from "react-router-dom";
 import { TriangleAlert } from "lucide-react";
 import type { WeatherAlertItem } from "../lib/types";
+import type { Formatter } from "../lib/units";
 import { alertCategory } from "../lib/api";
 import { alertColor } from "../lib/theme";
 import { instant } from "../lib/time";
+import { alertSpot, describeSpot, type GeoPt } from "../lib/geo";
 
 const ORDER = ["warning", "watch", "advisory", "statement", "other"];
 
@@ -14,9 +16,15 @@ export function topAlert(alerts: WeatherAlertItem[]): WeatherAlertItem | null {
 
 /**
  * The compact banner atop the Today screen: solid color for warnings, tinted for the rest
- * (AlertBanner in ui/home/HomeScreen.kt), tappable to the Alerts tab.
+ * (AlertBanner in the mobile ui/home/HomeScreen.kt), including the storm-based spot line —
+ * "You're in the warning area" / "12 km west of you" — from AlertAreas.describe.
  */
-export function AlertBanner({ alerts, timeZone }: { alerts: WeatherAlertItem[]; timeZone: string | null | undefined }) {
+export function AlertBanner({ alerts, timeZone, place, f }: {
+  alerts: WeatherAlertItem[];
+  timeZone: string | null | undefined;
+  place: GeoPt | null;
+  f: Formatter;
+}) {
   const top = topAlert(alerts);
   if (!top) return null;
   const category = alertCategory(top);
@@ -24,18 +32,20 @@ export function AlertBanner({ alerts, timeZone }: { alerts: WeatherAlertItem[]; 
   const solid = category === "warning";
   const until = (top.ends ?? top.expires) ? `Until ${instant(top.ends ?? top.expires!, timeZone)}` : null;
   const more = alerts.length > 1 ? `+${alerts.length - 1} more` : null;
+  const spot = place ? describeSpot(alertSpot(top, place), top, f) : null;
   return (
     <Link
       to="/alerts"
       className={`alert-banner ${solid ? "solid" : "tinted"}`}
       style={solid ? { backgroundColor: color } : { backgroundColor: `${color}24` }}
-      aria-label={`${top.event}. ${until ?? "Tap for details"}`}
+      aria-label={`${top.event}. ${spot ?? until ?? "Open for details"}`}
     >
       <TriangleAlert size={22} color={solid ? "#ffffff" : color} aria-hidden="true" />
       <span className="alert-banner-text">
         <strong>{top.event}</strong>
+        {spot && <span className={`alert-spot ${solid ? "on-solid" : ""}`}>{spot}</span>}
         <span className={solid ? "alert-sub on-solid" : "alert-sub"}>
-          {[until, more].filter(Boolean).join(" · ") || "Tap for details"}
+          {[until, more].filter(Boolean).join(" · ") || "Open for details"}
         </span>
       </span>
     </Link>
