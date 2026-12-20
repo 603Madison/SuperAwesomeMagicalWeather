@@ -15,6 +15,7 @@ export function HourlyTable({ hourly, f, timeZone }: { hourly: HourPeriod[]; f: 
   const today = todayDateInZone(timeZone);
   return (
     <WeatherCard title="Next 36 hours" className="hourly-card">
+      <TempStrip hourly={hourly} f={f} />
       <div className="hourly-scroll">
         <table className="hourly">
           <thead>
@@ -66,6 +67,49 @@ export function HourlyTable({ hourly, f, timeZone }: { hourly: HourPeriod[]; f: 
         </table>
       </div>
     </WeatherCard>
+  );
+}
+
+/**
+ * The temperature column, seen whole: a 36-hour sparkline strip above the table with the now
+ * point picked out (same rows the table lists). Wide viewBox, non-uniform scale — a marker per
+ * point would stretch, so the now dot rides in its own uniform overlay box.
+ */
+function TempStrip({ hourly, f }: { hourly: HourPeriod[]; f: Formatter }) {
+  const temps = hourly.map((h) => h.temperatureC);
+  const vals = temps.filter((t): t is number => t != null);
+  if (vals.length < 3) return null;
+  const lo = Math.min(...vals);
+  const hi = Math.max(...vals);
+  const span = Math.max(hi - lo, 1);
+  const W = 600;
+  const H = 56;
+  const x = (i: number) => (i / (hourly.length - 1)) * (W - 8) + 4;
+  const y = (t: number | null) => (t == null ? H - 6 : H - 8 - ((t - lo) / span) * (H - 20));
+  const line = hourly.map((h, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(h.temperatureC).toFixed(1)}`).join(" ");
+  const wet = hourly.map((h, i) => (h.precipProb != null && h.precipProb >= 50 ? x(i) : null)).filter((v): v is number => v != null);
+  const nowX = x(0);
+  const nowY = y(hourly[0].temperatureC);
+  return (
+    <div className="hourly-strip">
+      <svg viewBox={`0 0 ${W} ${H}`} className="hourly-spark" role="img"
+        aria-label={`Temperature for the next ${hourly.length} hours, from ${f.temperature(lo)} to ${f.temperature(hi)}`}>
+        <defs>
+          <linearGradient id="hourly-temp-fill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="var(--primary)" stopOpacity="0.26" />
+            <stop offset="100%" stopColor="var(--primary)" stopOpacity="0.02" />
+          </linearGradient>
+        </defs>
+        {wet.map((wx, i) => (
+          <rect key={i} x={wx - (W - 8) / (hourly.length - 1) / 2} y={0} width={(W - 8) / (hourly.length - 1)} height={H} fill="var(--primary)" opacity="0.06" />
+        ))}
+        <path d={`${line} L${x(hourly.length - 1).toFixed(1)} ${H} L${x(0).toFixed(1)} ${H} Z`} fill="url(#hourly-temp-fill)" stroke="none" />
+        <path d={line} fill="none" stroke="var(--primary)" strokeWidth="1.6" strokeLinejoin="round" />
+        <circle cx={nowX} cy={nowY} r="3" fill="var(--primary)" stroke="var(--container)" strokeWidth="1.5" />
+      </svg>
+      <span className="hourly-strip-lo muted fineprint">{f.temperature(lo)}°</span>
+      <span className="hourly-strip-hi muted fineprint">{f.temperature(hi)}°</span>
+    </div>
   );
 }
 

@@ -3,6 +3,7 @@ import { FOLIAGE_LABELS, FOLIAGE_NOTES, foliageReport, type FoliageStageId } fro
 import { FOLIAGE_GRADIENT } from "../../lib/theme";
 import { dayName, monthDay, todayDateInZone } from "../../lib/time";
 import { WeatherCard } from "../WeatherCard";
+import { StaleNote } from "../ui";
 
 /** Stage positions along the green→bare bar (SeasonalSections.kt FoliageBar). */
 const STAGE_X: Record<FoliageStageId, number> = {
@@ -30,19 +31,18 @@ export function FoliageCard({ daily, history, latitude, timeZone }: {
     peak === today ? "Estimated peak is about now" :
     `Peaked around ${monthDay(peak)}`;
   return (
-    <WeatherCard title="Fall foliage">
+    <WeatherCard title="Fall foliage" action={<StaleNote slice="history" />}>
       <p className="foliage-stage">{FOLIAGE_LABELS[report.todayStage]}</p>
       <p className="muted">{peakText} · about {report.todayColorPercent}% color</p>
-      <svg viewBox="0 0 100 14" className="foliage-bar" role="img"
-        aria-label={`Foliage stage ${FOLIAGE_LABELS[report.todayStage]} on a scale from green to bare`}>
-        <defs>
-          <linearGradient id="foliage-grad" x1="0" y1="0" x2="1" y2="0">
-            {FOLIAGE_GRADIENT.map((c, i) => <stop key={c} offset={`${(i / (FOLIAGE_GRADIENT.length - 1)) * 100}%`} stopColor={c} />)}
-          </linearGradient>
-        </defs>
-        <rect x={1} y={5} width={98} height={4} rx={2} fill="url(#foliage-grad)" />
-        <circle cx={1 + STAGE_X[report.todayStage] * 98} cy={7} r={4} fill="#fff" stroke="var(--on-surface)" strokeWidth={1.5} />
-      </svg>
+      {/* A CSS strip rather than an SVG: hairline at any column width, marker as a crisp dot. */}
+      <div
+        className="foliage-strip"
+        role="img"
+        aria-label={`Foliage stage ${FOLIAGE_LABELS[report.todayStage]} on a scale from green to bare`}
+        style={{ backgroundImage: `linear-gradient(90deg, ${FOLIAGE_GRADIENT.map((c, i) => `${c} ${((i / (FOLIAGE_GRADIENT.length - 1)) * 100).toFixed(0)}%`).join(", ")})` }}
+      >
+        <i className="foliage-marker" style={{ left: `${(STAGE_X[report.todayStage] * 98 + 1).toFixed(1)}%` }} />
+      </div>
       <div className="foliage-labels muted fineprint"><span>Green</span><span>Peak</span><span>Bare</span></div>
       {report.leafDropDays.length > 0 && (
         <p className="muted">

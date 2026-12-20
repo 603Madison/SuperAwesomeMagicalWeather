@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { api } from "./api";
+import type { PaletteId } from "./theme";
 import type {
   AirResponse, AuroraResponse, Current, ForecastResponse, HistoryResponse, Meta, Nowcast,
   PlaceInfo, PollenResponse, RadarFrames, RiversResponse, TidesResponse, WeatherAlertItem,
@@ -24,6 +25,8 @@ interface SettingsState {
   theme: "system" | "light" | "dark";
   /** Settings › Bold text, the family's web convention: every weight becomes Bold. */
   boldText: boolean;
+  /** Settings › Theme color, the family palettes (Aurora is the family default; Brand is ours). */
+  palette: PaletteId;
   places: Place[];
   /** Nickname of the shown place; null until onboarding picks one. */
   active: string | null;
@@ -32,6 +35,7 @@ interface SettingsState {
   setUnits: (units: "us" | "metric") => void;
   setTheme: (theme: "system" | "light" | "dark") => void;
   setBoldText: (bold: boolean) => void;
+  setPalette: (palette: PaletteId) => void;
   setRailCollapsed: (collapsed: boolean) => void;
   addPlace: (place: Omit<Place, "sort">) => boolean;
   renamePlace: (nickname: string, next: string) => void;
@@ -47,12 +51,14 @@ export const useSettings = create<SettingsState>()(
       units: navigator.language?.endsWith("-US") ? "us" : "metric",
       theme: "system",
       boldText: false,
+      palette: "aurora" as PaletteId,
       places: [],
       active: null,
       railCollapsed: false,
       setUnits: (units) => set({ units }),
       setTheme: (theme) => set({ theme }),
       setBoldText: (boldText) => set({ boldText }),
+      setPalette: (palette) => set({ palette }),
       setRailCollapsed: (railCollapsed) => set({ railCollapsed }),
       addPlace: (place) => {
         const state = get();
@@ -91,14 +97,12 @@ export const useSettings = create<SettingsState>()(
         });
       },
       movePlace: (nickname, delta) => {
-        set((state) => {
-          const places = [...state.places].sort((a, b) => a.sort - b.sort);
-          const i = places.findIndex((p) => p.nickname === nickname);
-          const j = i + delta;
-          if (i < 0 || j < 0 || j >= places.length) return state;
-          [places[i], places[j]] = [places[j], places[i]];
-          return { places: places.map((p, k) => ({ ...p, sort: k })) };
-        });
+        const state = [...get().places].sort((a, b) => a.sort - b.sort);
+        const i = state.findIndex((p) => p.nickname === nickname);
+        const j = i + delta;
+        if (i < 0 || j < 0 || j >= state.length) return;
+        [state[i], state[j]] = [state[j], state[i]];
+        set({ places: state.map((p, k) => ({ ...p, sort: k })) });
       },
       setActive: (active) => set({ active }),
     }),
@@ -130,13 +134,52 @@ export interface RailTemp {
   at: number;
 }
 
+/**
+ * The mobile shared/.../data/WeatherService.kt refreshes everything in one pass; the web keeps
+ * the same shape. Endpoints split in two tiers, because a slow upstream must never read as a
+ * broken page (the 2.6.1 server images answer stale cache — and sometimes nothing — on hiccups):
+ * - CRITICAL (place, current, forecast, alerts) feed the screens. The global error — the only
+ *   thing that raises Today's banner — is set when the core view (current/forecast) delivered
+ *   nothing AND no snapshot of this place is on screen yet.
+ * - AUXILIARY (nowcast, air, aurora, radar, history, rivers, tides, pollen) feed glance cards.
+ *   A failure keeps the previous value, records the slice in failedSlices (the amber top-bar
+ *   pill), and gets one silent re-attempt ~5–8 s later. A kept value past STALE_AFTER_MS adds
+ *   an "old data" note in its card header.
+ */
+const CRITICAL = ["place", "current", "forecast", "alerts"] as const;
+const AUXILIARY = ["nowcast", "air", "aurora", "radar", "history", "rivers", "tides", "pollen"] as const;
+const SLICES = [...CRITICAL, ...AUXILIARY] as const;
+export type Slice = (typeof SLICES)[number];
+export type AuxSlice = (typeof AUXILIARY)[number];
+
+/** Past this age, a kept auxiliary value confesses "· old data" in its card header. */
+export const STALE_AFTER_MS = 60 * 60 * 1000;
+/** WeatherService's cadence; a hiccuped pass pulls the next probe to 60–90 s. */
+const REFRESH_MS = 10 * 60 * 1000;
+
+// App-wide scheduling (the store is a singleton, like the mobile service).
+let autoTimer: number | null = null;
+let auxTimer: number | null = null;
+const clearScheduled = () => {
+  if (autoTimer !== null) { window.clearTimeout(autoTimer); autoTimer = null; }
+  if (auxTimer !== null) { window.clearTimeout(auxTimer); auxTimer = null; }
+};
+const emptyOkAt = (): Record<Slice, number | null> =>
+  Object.fromEntries(SLICES.map((s) => [s, null])) as Record<Slice, number | null>;
+
 interface WeatherState {
   loading: boolean;
+  /** Only a nothing-at-all failure (see the tiers comment); partial hiccups stay quiet. */
   error: string | null;
-  /** Epoch ms of the last successful refresh, for "Updated …" and the 10-minute auto-refresh. */
+  /** Endpoints the latest pass (or re-attempt) came back without. */
+  failedSlices: Slice[];
+  /** Epoch ms of each slice's last successful fetch; null = never (or another place's data). */
+  lastOkAt: Record<Slice, number | null>;
+  /** Epoch ms of the last successful mainline refresh, for "Updated …" and the auto cadence. */
   fetchedAt: number | null;
   /** "lat,lon" the in-flight refresh was asked for, and the last one that completed. Switching
-   * places mid-load must not drop the new request or paint the old place's numbers. */
+   * places mid-load must not drop the new request or paint the old place's numbers (the
+   * requestKey guards play the role of an AbortController for these plain JSON fetches). */
   requestKey: string | null;
   lastKey: string | null;
   place: PlaceInfo | null;
@@ -154,21 +197,21 @@ interface WeatherState {
   pollen: PollenResponse | null;
   railTemps: Record<string, RailTemp>;
   refresh: (lat: number, lon: number) => Promise<void>;
+  /** Arm the next automatic refresh (10 min normally, 60–90 s after a failed pass). */
+  scheduleNext: () => void;
+  /** The one silent re-attempt of the auxiliary tier (keyed: never for a superseded place). */
+  refreshAux: (key: string) => Promise<void>;
   /** Frames age on a 5-minute tick, so the Radar page can re-pull just these. */
   refreshRadar: () => Promise<void>;
   /** One /api/current per saved place, called after the main refresh settles (rail mini temps). */
   refreshRailTemps: () => Promise<void>;
 }
 
-/**
- * The mobile shared/.../data/WeatherService.kt refreshes everything in one pass; the web keeps
- * the same shape. Endpoints that only feed glance cards (history, rivers, tides, pollen, aurora,
- * air, nowcast, radar) failing is not an error — those cards simply hide, since the server can
- * legitimately answer pollen without a key.
- */
 export const useWeather = create<WeatherState>()((set, get) => ({
   loading: false,
   error: null,
+  failedSlices: [],
+  lastOkAt: emptyOkAt(),
   fetchedAt: null,
   requestKey: null,
   lastKey: null,
@@ -187,53 +230,108 @@ export const useWeather = create<WeatherState>()((set, get) => ({
   pollen: null,
   railTemps: {},
 
+  /** Arm the next automatic refresh: 10 minutes normally, 60–90 s (randomized) after a hiccup. */
+  scheduleNext: () => {
+    if (autoTimer !== null) window.clearTimeout(autoTimer);
+    const st = get();
+    const probe = st.error !== null || st.failedSlices.length > 0;
+    const delay = probe ? 60_000 + Math.random() * 30_000 : REFRESH_MS;
+    autoTimer = window.setTimeout(() => {
+      autoTimer = null;
+      const p = activePlace(useSettings.getState());
+      if (p) void get().refresh(p.lat, p.lon);
+    }, delay);
+  },
+
   refresh: async (lat, lon) => {
     const key = `${lat.toFixed(4)},${lon.toFixed(4)}`;
     if (get().loading && get().requestKey === key) return; // duplicate of the running request
-    set({ loading: true, error: null, requestKey: key });
-    const [place, current, forecast, alerts, nowcast, air, aurora, radar, history, rivers, tides, pollen] = await Promise.allSettled([
+    // A fresh request owns the schedule: cancel any pending auto-refresh and auxiliary retry.
+    clearScheduled();
+    set({ loading: true, requestKey: key });
+    const results = await Promise.allSettled([
       api.place(lat, lon), api.current(lat, lon), api.forecast(lat, lon), api.alerts(lat, lon),
       api.nowcast(lat, lon), api.air(lat, lon), api.aurora(), api.radarTimes(),
-      api.history(lat, lon), api.rivers(lat, lon), api.tides(lat, lon),
-      api.pollen(lat, lon),
+      api.history(lat, lon), api.rivers(lat, lon), api.tides(lat, lon), api.pollen(lat, lon),
     ]);
     if (get().requestKey !== key) return; // someone switched places mid-flight; theirs wins
-    const fail = (r: PromiseSettledResult<unknown>) => (r.status === "rejected" ? r.reason : null);
-    const value = <T,>(r: PromiseSettledResult<T>): T | null => (r.status === "fulfilled" ? r.value : null);
-    // The core endpoints that make the Today screen; their failure is the message people see.
-    const critical = [current, forecast, alerts].map(fail).find(Boolean);
+    const prev = get();
+    const failed = (r: PromiseSettledResult<unknown>) => r.status === "rejected";
+    // The core view is what Today shows: current or forecast arriving means the screen is alive.
+    const coreOk = !failed(results[1]) || !failed(results[2]);
     // Mobile MessageCard keeps the snapshot and adds "Showing the last saved data." — same place,
     // same right; a different place must never inherit the old place's numbers.
-    const keep = get().lastKey === key;
-    const prev = get();
+    const keep = prev.lastKey === key;
+    const nowMs = Date.now();
+    const lastOkAt = { ...prev.lastOkAt };
+    for (let i = 0; i < SLICES.length; i++) {
+      lastOkAt[SLICES[i]] = failed(results[i]) ? (keep ? prev.lastOkAt[SLICES[i]] : null) : nowMs;
+    }
+    const slice = <T,>(i: number, before: T | null): T | null =>
+      results[i].status === "fulfilled" ? (results[i] as PromiseFulfilledResult<T>).value : (keep ? before : null);
+    const critFailure = [0, 1, 2, 3].map((i) => (failed(results[i]) ? (results[i] as PromiseRejectedResult).reason : null)).find(Boolean);
     set({
       loading: false,
-      error: critical ? String(critical instanceof Error ? critical.message : critical) : null,
-      // "Updated …" stays honest: on a failed repeat for the same place it keeps the old stamp.
-      fetchedAt: critical && keep ? prev.fetchedAt : Date.now(),
-      lastKey: critical && keep ? prev.lastKey : key,
-      // Never keep the previous place's info: switching places must not borrow its time zone.
-      place: value(place),
-      current: value(current) ?? (keep ? prev.current : null),
-      forecast: value(forecast) ?? (keep ? prev.forecast : null),
-      alerts: alerts.status === "fulfilled" ? alerts.value.alerts : keep ? prev.alerts : [],
-      nowcast: value(nowcast) ?? (keep ? prev.nowcast : null),
-      air: value(air) ?? (keep ? prev.air : null),
-      aurora: value(aurora) ?? (keep ? prev.aurora : null),
-      radar: value(radar) ?? (keep ? prev.radar : null),
-      history: value(history) ?? (keep ? prev.history : null),
-      rivers: value(rivers) ?? (keep ? prev.rivers : null),
-      tides: value(tides) ?? (keep ? prev.tides : null),
-      pollen: value(pollen) ?? (keep ? prev.pollen : null),
+      // The page-level message only when there is nothing to show and nothing arrived.
+      error: !coreOk && !keep ? String(critFailure instanceof Error ? critFailure.message : "The weather service didn't answer.") : null,
+      failedSlices: SLICES.filter((_, i) => failed(results[i])),
+      lastOkAt,
+      // "Updated …" stays honest: it tracks the mainline, not the glance feeds.
+      fetchedAt: coreOk ? nowMs : prev.fetchedAt,
+      lastKey: coreOk || keep ? key : prev.lastKey,
+      place: slice(0, prev.place),
+      current: slice(1, prev.current),
+      forecast: slice(2, prev.forecast),
+      alerts: results[3].status === "fulfilled" ? (results[3] as PromiseFulfilledResult<{ alerts: WeatherAlertItem[] }>).value.alerts : keep ? prev.alerts : [],
+      nowcast: slice(4, prev.nowcast),
+      air: slice(5, prev.air),
+      aurora: slice(6, prev.aurora),
+      radar: slice(7, prev.radar),
+      history: slice(8, prev.history),
+      rivers: slice(9, prev.rivers),
+      tides: slice(10, prev.tides),
+      pollen: slice(11, prev.pollen),
     });
     if (get().meta === null) {
       void api.meta().then((meta) => set({ meta })).catch(() => { /* the footer just won't show a version */ });
     }
+    // The auxiliary tier retries itself once, quietly, a few seconds later with a little jitter.
+    if (keep && get().failedSlices.some((n) => (AUXILIARY as readonly string[]).includes(n))) {
+      auxTimer = window.setTimeout(() => { auxTimer = null; void get().refreshAux(key); }, 5_000 + Math.random() * 3_000);
+    }
+    get().scheduleNext();
+  },
+
+  refreshAux: async (key) => {
+    // Never merge a late auxiliary answer into a different place's screen.
+    if (get().requestKey !== key || get().lastKey !== key) return;
+    const [lat, lon] = key.split(",").map(Number);
+    const results = await Promise.allSettled([
+      api.nowcast(lat, lon), api.air(lat, lon), api.aurora(), api.radarTimes(),
+      api.history(lat, lon), api.rivers(lat, lon), api.tides(lat, lon), api.pollen(lat, lon),
+    ]);
+    if (get().requestKey !== key || get().lastKey !== key) return; // superseded mid-flight
+    const nowMs = Date.now();
+    const patch: Partial<WeatherState> = {};
+    const lastOkAt = { ...get().lastOkAt };
+    const stillFailed = get().failedSlices.filter((n) => !(AUXILIARY as readonly string[]).includes(n));
+    AUXILIARY.forEach((name, i) => {
+      const r = results[i];
+      if (r.status === "fulfilled") {
+        lastOkAt[name] = nowMs;
+        if (name === "radar") patch.radar = r.value as RadarFrames;
+        else (patch as Record<string, unknown>)[name] = r.value;
+      } else {
+        stillFailed.push(name);
+      }
+    });
+    set({ ...patch, lastOkAt, failedSlices: stillFailed });
   },
 
   refreshRadar: async () => {
-    const radar = await api.radarTimes().catch(() => null);
-    if (radar) set({ radar });
+    const radar = await api.radarTimes().then((r) => r).catch(() => null);
+    if (radar) set({ radar, lastOkAt: { ...get().lastOkAt, radar: Date.now() } });
+    else if (!get().failedSlices.includes("radar")) set({ failedSlices: [...get().failedSlices, "radar"] });
   },
 
   refreshRailTemps: async () => {
@@ -248,3 +346,21 @@ export const useWeather = create<WeatherState>()((set, get) => ({
     }
   },
 }));
+
+/** The amber top-bar pill: some endpoint hiccuped, but the screen itself is fine. */
+export function useDegraded(): boolean {
+  const failed = useWeather((s) => s.failedSlices.length);
+  const error = useWeather((s) => s.error);
+  return failed > 0 && error === null;
+}
+
+/** True once the auxiliary slice's last good fetch is older than an hour (the "· old data" note). */
+export function useAuxStale(slice: AuxSlice): boolean {
+  const at = useWeather((s) => s.lastOkAt[slice]);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return at != null && now - at > STALE_AFTER_MS;
+}

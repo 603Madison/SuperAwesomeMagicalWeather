@@ -24,7 +24,7 @@ export function SunArc({ sunrise, sunset, nowMinutes }: SunArcProps) {
   // Sampled polyline: simplest faithful "portion traveled so far" over an elliptical arc.
   const traveled = Array.from({ length: 25 }, (_, i) => point((progress * i) / 24));
   return (
-    <WeatherCard title="Sun">
+    <WeatherCard title="Sun" id="glance-sun">
       <svg viewBox="0 0 100 54" className="sun-arc" role="img"
         aria-label={`Sunrise ${clock(sunrise)}, sunset ${clock(sunset)}, ${up ? "daytime" : "night"}`}>
         <path d="M5 46 A45 38 0 0 1 95 46" fill="none" stroke="var(--outline)" strokeWidth={1.5} strokeDasharray="3 4" />

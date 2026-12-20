@@ -43,7 +43,7 @@ Environment variables (all optional; the full table with defaults is in
 | `SAMW_OWM_KEY` | OpenWeatherMap: the fallback source outside NWS coverage. |
 | `SAMW_AIRNOW_KEY` | EPA AirNow: preferred over the CAMS model for air quality. |
 | `SAMW_POLLEN_KEY` | Google Pollen: the Outlook pollen card (hidden without it). |
-| `SAMW_UPSTREAM_TIMEOUT_MS` | Per-upstream-call timeout (`8000`). |
+| `SAMW_UPSTREAM_TIMEOUT_MS` | Per-upstream-call timeout (`10000`). |
 | `SAMW_JAVA_OPTS` | Container JVM flags. |
 
 Behind a reverse proxy: publish the port on the machine only (`127.0.0.1:8085:8080`), set

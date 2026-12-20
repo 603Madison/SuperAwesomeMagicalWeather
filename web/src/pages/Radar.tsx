@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { Pause, Play } from "lucide-react";
-import { activePlace, useSettings, useWeather } from "../lib/state";
+import { activePlace, useIsDark, useSettings, useWeather } from "../lib/state";
 import { alertColor } from "../lib/theme";
 import { alertCategory } from "../lib/api";
 import { alertSpot, describeSpot, parseRings } from "../lib/geo";
@@ -22,6 +22,16 @@ const legendGradient = `linear-gradient(90deg, ${DBZ.map(
 
 /** The IEM slippy path, e.g. …/1.0.0/nexrad-n0q-900913-m05m/{z}/{x}/{y}.png (past and future alike). */
 const tileUrl = (radar: RadarFrames, layer: string) => `${radar.base}/${layer}/{z}/{x}/{y}.png`;
+
+/**
+ * The basemap the desktop app draws under the radar (RadarMap.desktop.kt): USGS The National
+ * Map topographic tiles, public domain, no key. Note the ArcGIS {z}/{y}/{x} order — Leaflet
+ * substitutes the placeholders by name, so the template is used verbatim.
+ */
+const BASE_TEMPLATE = "https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}";
+
+/** The desktop's Radar.kt RADAR_ALPHA 0.75 over the darkened basemap; full strength in light. */
+const radarAlpha = (dark: boolean) => (dark ? 0.78 : 1);
 
 const reduceMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -68,6 +78,8 @@ export function Radar() {
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const touched = useRef(false);
+  const dark = useIsDark();
+  const darkRef = useRef(dark);
 
   // One timeline: past frames first, then the HRRR future-cast frames; chronological within each.
   const past = useMemo(() => (radar ? [...radar.frames].sort((a, b) => a.epochMs - b.epochMs) : []), [radar]);
@@ -95,6 +107,11 @@ export function Radar() {
       zoomControl: false, // placed top-right below, so the dBZ card keeps the bottom-left corner
     });
     L.control.zoom({ position: "topright" }).addTo(map);
+    // Basemap below, added before the reflectivity layers so it sits under them in the tile pane.
+    L.tileLayer(BASE_TEMPLATE, {
+      minZoom: 3, maxNativeZoom: 12, maxZoom: 15, opacity: 0.95, className: "samw-basemap",
+    }).addTo(map);
+    map.attributionControl.addAttribution("Basemap: USGS The National Map");
     map.attributionControl.addAttribution("Radar: NOAA/NWS via IEM");
     mapRef.current = map;
     // The full-bleed layout gives the map its size after the first paint; Leaflet needs to know.
@@ -138,10 +155,12 @@ export function Radar() {
     const map = mapRef.current;
     if (!map || !radar || all.length === 0) return;
     const url = tileUrl(radar, frame.layer);
+    const alpha = radarAlpha(darkRef.current);
     if (!layersRef.current) {
       const opts = { maxZoom: radar.maxZoom ?? 7 };
       const a = L.tileLayer(url, opts).addTo(map);
       const b = L.tileLayer(url, opts).addTo(map);
+      a.setOpacity(alpha);
       b.setOpacity(0);
       layersRef.current = [a, b];
       urlsRef.current = [url, url];
@@ -154,7 +173,7 @@ export function Radar() {
     const live = layers[shown];
     const idle = layers[shown === 0 ? 1 : 0];
     const swap = () => {
-      idle.setOpacity(1);
+      idle.setOpacity(alpha);
       live.setOpacity(0);
       shownRef.current = shown === 0 ? 1 : 0;
     };
@@ -163,6 +182,13 @@ export function Radar() {
     if (reduceMotion()) swap();
     else idle.once("load", swap);
   }, [pos, radar, all, frame]);
+
+  // Light ↔ dark while the page is open: the shown reflectivity layer follows the desktop's alpha.
+  useEffect(() => {
+    darkRef.current = dark;
+    const layers = layersRef.current;
+    if (layers) layers[shownRef.current].setOpacity(radarAlpha(dark));
+  }, [dark]);
 
   // Alert polygons: one vector layer per alert so each keeps its category color (parity with the
   // mobile AlertsScreen; independent of which frame the raster shows).

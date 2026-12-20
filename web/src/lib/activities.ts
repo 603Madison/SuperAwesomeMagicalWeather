@@ -10,7 +10,7 @@
 
 import type { DayPeriod, HistoryResponse, HourPeriod, WeatherAlertItem } from "./types";
 import type { Formatter } from "./units";
-import { cToF, feelsLikeC, kphToMph, mmToInches } from "./units";
+import { cToF, fToC, feelsLikeC, kphToMph, mmToInches } from "./units";
 import { addDays, hourLabel, nowWallMs, wallMs } from "./time";
 import { alertCategory } from "./api";
 import { scoreBand } from "./theme";
@@ -247,7 +247,8 @@ class Scorecard {
 
 const heat = (c: Scorecard, hotF: number | null, comfortableTo: number, perDegree: number) => {
   if (hotF == null || hotF <= comfortableTo) return;
-  c.lose((hotF - comfortableTo) * perDegree, { kind: "hot", value: cToF(hotF) });
+  // tipText formats values as Celsius (it converts per the unit setting), so hand it back Celsius.
+  c.lose((hotF - comfortableTo) * perDegree, { kind: "hot", value: fToC(hotF) });
   if (hotF >= 80) c.advise("hydrate");
 };
 
@@ -255,7 +256,7 @@ const chill = (c: Scorecard, coldF: number | null, comfortableFrom: number, perD
   if (coldF == null) return;
   if (coldF < comfortableFrom) {
     const extra = coldF < 10 ? (10 - coldF) * 1.5 : 0;
-    c.lose((comfortableFrom - coldF) * perDegree + extra, { kind: coldF < 10 ? "very_cold" : "cold", value: cToF(coldF) });
+    c.lose((comfortableFrom - coldF) * perDegree + extra, { kind: coldF < 10 ? "very_cold" : "cold", value: fToC(coldF) });
   }
   if (coldF < 45) c.advise("layers", comfortableFrom <= 35 ? comfortableFrom : null);
 };

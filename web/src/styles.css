@@ -1,16 +1,73 @@
 /* SuperAwesomeMagicalWeather web: a desktop weather *workspace*. The card language, Lexend
-   weights (300 hero / 600 headings), palette values (the mobile app's ui/.../BrandColors.kt,
-   written onto the root by src/lib/theme.ts) and sky-gradient backdrop are the app's own; the
-   shell — left rail, top bar, multi-column grids, split views — is what a laptop screen is for.
-   Nothing exceeds ~1680px of content; gutters stay generous at every width. */
+   weights (300 hero / 600 headings) and sky-gradient backdrop are the app's own; the shell —
+   left rail, top bar, multi-column grids, split views — is what a laptop screen is for.
+   Nothing exceeds ~1680px of content; gutters stay generous at every width.
+
+   Themes, the family convention (Music/Health web src/styles.css): Settings › Theme color picks
+   a palette via [data-palette] — Aurora (the family default: purple and green), Violet, Ocean,
+   Ember — or Brand, the mobile app's own blues (ui/.../BrandColors.kt). Each palette carries a
+   dark (--pd-*) and a light (--pl-*) hex set; [data-scheme] (set by src/lib/theme.ts, always
+   explicit) maps one of them onto the semantic tokens. Dark is the default. Today turns red
+   with [data-warning], the web's WarningTheme.kt. */
 
 :root {
-  --primary: #8db4ff; --on-primary: #0a1e4a;
-  --primary-container: #1d3b85; --on-primary-container: #dce6ff;
-  --secondary: #7ccbf2; --on-secondary: #00344d;
-  --secondary-container: #0d4a6b; --on-secondary-container: #d5eefb;
-  --tertiary: #ffb86b; --on-tertiary: #4a2304;
-  --tertiary-container: #6b3a0c; --on-tertiary-container: #ffe6c7;
+  /* Aurora — purple and green (the siblings' default). */
+  --pd-primary: #cdbdff; --pd-on-primary: #37197f; --pd-primary-container: #4f2fb8; --pd-on-primary-container: #e8deff;
+  --pd-secondary: #62e0b3; --pd-on-secondary: #00382a; --pd-secondary-container: #00513b; --pd-on-secondary-container: #b5f2d9;
+  --pd-tertiary: #ffc94d; --pd-on-tertiary: #4a2e00; --pd-tertiary-container: #5c470f; --pd-on-tertiary-container: #ffe9b3;
+  --pd-glow-1: #5b3fd1; --pd-glow-2: #12a37c;
+  --pl-primary: #6a3fd6; --pl-on-primary: #ffffff; --pl-primary-container: #e8deff; --pl-on-primary-container: #22005d;
+  --pl-secondary: #00805e; --pl-on-secondary: #ffffff; --pl-secondary-container: #b5f2d9; --pl-on-secondary-container: #00513b;
+  --pl-tertiary: #9a6700; --pl-on-tertiary: #ffffff; --pl-tertiary-container: #ffecb8; --pl-on-tertiary-container: #4a2e00;
+  --pl-glow-1: #b9a6ff; --pl-glow-2: #8fe6c8;
+}
+:root[data-palette="violet"] {
+  /* Violet and rose. */
+  --pd-primary: #cfbdff; --pd-on-primary: #341a86; --pd-primary-container: #4b33a8; --pd-on-primary-container: #e9ddff;
+  --pd-secondary: #ffb1c8; --pd-on-secondary: #47102a; --pd-secondary-container: #7b2949; --pd-on-secondary-container: #ffd9e2;
+  --pd-tertiary: #ff8fb1; --pd-on-tertiary: #4a0a28; --pd-tertiary-container: #6b2244; --pd-on-tertiary-container: #ffd9e2;
+  --pd-glow-1: #5b3fd1; --pd-glow-2: #8e3f5c;
+  --pl-primary: #5b3fd1; --pl-on-primary: #ffffff; --pl-primary-container: #e9ddff; --pl-on-primary-container: #1d0060;
+  --pl-secondary: #8e3f5c; --pl-on-secondary: #ffffff; --pl-secondary-container: #ffd9e2; --pl-on-secondary-container: #47102a;
+  --pl-tertiary: #d0587f; --pl-on-tertiary: #ffffff; --pl-tertiary-container: #ffd9e2; --pl-on-tertiary-container: #4a0a28;
+  --pl-glow-1: #c8b8ff; --pl-glow-2: #ffc2d4;
+}
+:root[data-palette="ocean"] {
+  /* Blues and teal. */
+  --pd-primary: #a6c8ff; --pd-on-primary: #00315e; --pd-primary-container: #1f4f8f; --pd-on-primary-container: #d5e3ff;
+  --pd-secondary: #5dd5e8; --pd-on-secondary: #00343d; --pd-secondary-container: #004f58; --pd-on-secondary-container: #a8eefc;
+  --pd-tertiary: #62d9e8; --pd-on-tertiary: #00343d; --pd-tertiary-container: #0d5c6b; --pd-on-tertiary-container: #a8eefc;
+  --pd-glow-1: #1d5fc9; --pd-glow-2: #0e8fa3;
+  --pl-primary: #1d5fc9; --pl-on-primary: #ffffff; --pl-primary-container: #d8e6ff; --pl-on-primary-container: #001b3f;
+  --pl-secondary: #00788a; --pl-on-secondary: #ffffff; --pl-secondary-container: #a8eefc; --pl-on-secondary-container: #004f58;
+  --pl-tertiary: #0e8fa3; --pl-on-tertiary: #ffffff; --pl-tertiary-container: #a8eefc; --pl-on-tertiary-container: #07344c;
+  --pl-glow-1: #a9c7ff; --pl-glow-2: #93e3ef;
+}
+:root[data-palette="ember"] {
+  /* Warm orange and rose. */
+  --pd-primary: #ffb59a; --pd-on-primary: #5a1c00; --pd-primary-container: #8a3410; --pd-on-primary-container: #ffdbcf;
+  --pd-secondary: #ffb1c8; --pd-on-secondary: #47102a; --pd-secondary-container: #7b2949; --pd-on-secondary-container: #ffd9e2;
+  --pd-tertiary: #ffcb7d; --pd-on-tertiary: #4a2e00; --pd-tertiary-container: #7a4b12; --pd-on-tertiary-container: #ffe9b3;
+  --pd-glow-1: #c2410c; --pd-glow-2: #9c3f60;
+  --pl-primary: #b4471a; --pl-on-primary: #ffffff; --pl-primary-container: #ffdbcf; --pl-on-primary-container: #3a0b00;
+  --pl-secondary: #9c3f60; --pl-on-secondary: #ffffff; --pl-secondary-container: #ffd9e2; --pl-on-secondary-container: #47102a;
+  --pl-tertiary: #b45309; --pl-on-tertiary: #ffffff; --pl-tertiary-container: #ffe6c7; --pl-on-tertiary-container: #4a2304;
+  --pl-glow-1: #ffc4ab; --pl-glow-2: #ffc2d4;
+}
+:root[data-palette="brand"] {
+  /* The mobile app's BrandColors.kt, light and dark. */
+  --pd-primary: #8db4ff; --pd-on-primary: #0a1e4a; --pd-primary-container: #1d3b85; --pd-on-primary-container: #dce6ff;
+  --pd-secondary: #7ccbf2; --pd-on-secondary: #00344d; --pd-secondary-container: #0d4a6b; --pd-on-secondary-container: #d5eefb;
+  --pd-tertiary: #ffb86b; --pd-on-tertiary: #4a2304; --pd-tertiary-container: #6b3a0c; --pd-on-tertiary-container: #ffe6c7;
+  --pd-glow-1: #1d4fbf; --pd-glow-2: #0d7fae;
+  --pl-primary: #2563eb; --pl-on-primary: #ffffff; --pl-primary-container: #dce6ff; --pl-on-primary-container: #0b2a6b;
+  --pl-secondary: #0e7fb8; --pl-on-secondary: #ffffff; --pl-secondary-container: #d5eefb; --pl-on-secondary-container: #07344c;
+  --pl-tertiary: #b45309; --pl-on-tertiary: #ffffff; --pl-tertiary-container: #ffe6c7; --pl-on-tertiary-container: #4a2304;
+  --pl-glow-1: #8db4ff; --pl-glow-2: #7ccbf2;
+}
+
+/* Dark (the default; also Settings › Appearance › Dark while the system is light). */
+:root {
   --background: #0b1220; --on-background: #e5e9f0;
   --surface: #0b1220; --on-surface: #e5e9f0;
   --surface-variant: #1e293b; --on-surface-variant: #a9b4c6;
@@ -19,6 +76,16 @@
   --outline: #3b4a63; --outline-variant: #263349;
   --error: #ff8a80; --on-error: #5c0000;
   --hero-top: #0f1b3d; --hero-bottom: #283d6e;
+  --primary: var(--pd-primary); --on-primary: var(--pd-on-primary);
+  --primary-container: var(--pd-primary-container); --on-primary-container: var(--pd-on-primary-container);
+  --secondary: var(--pd-secondary); --on-secondary: var(--pd-on-secondary);
+  --secondary-container: var(--pd-secondary-container); --on-secondary-container: var(--pd-on-secondary-container);
+  --tertiary: var(--pd-tertiary); --on-tertiary: var(--pd-on-tertiary);
+  --tertiary-container: var(--pd-tertiary-container); --on-tertiary-container: var(--pd-on-tertiary-container);
+  --glow-1: var(--pd-glow-1); --glow-2: var(--pd-glow-2);
+  --glow-a: 15%; --glow-a2: 12%;
+  /* The sky wash behind the cards: strong in dark, lighter in light so muted text stays legible. */
+  --sky-a: 78%; --sky-b: 62%;
   --rail-w: 248px;
   --gutter: 28px;
   --topbar-h: 62px;
@@ -36,12 +103,6 @@
 :root[data-bold] { --w-regular: 700; --w-medium: 700; --w-semibold: 700; }
 @media (prefers-color-scheme: light) {
   :root:not([data-scheme="dark"]) {
-    --primary: #2563eb; --on-primary: #ffffff;
-    --primary-container: #dce6ff; --on-primary-container: #0b2a6b;
-    --secondary: #0e7fb8; --on-secondary: #ffffff;
-    --secondary-container: #d5eefb; --on-secondary-container: #07344c;
-    --tertiary: #b45309; --on-tertiary: #ffffff;
-    --tertiary-container: #ffe6c7; --on-tertiary-container: #4a2304;
     --background: #f5f7fb; --on-background: #111827;
     --surface: #f5f7fb; --on-surface: #111827;
     --surface-variant: #e4e9f2; --on-surface-variant: #4b5565;
@@ -50,8 +111,63 @@
     --outline: #b8c1cf; --outline-variant: #dde3ec;
     --error: #c62828; --on-error: #ffffff;
     --hero-top: #2f7be0; --hero-bottom: #6fb7f2;
+    --primary: var(--pl-primary); --on-primary: var(--pl-on-primary);
+    --primary-container: var(--pl-primary-container); --on-primary-container: var(--pl-on-primary-container);
+    --secondary: var(--pl-secondary); --on-secondary: var(--pl-on-secondary);
+    --secondary-container: var(--pl-secondary-container); --on-secondary-container: var(--pl-on-secondary-container);
+    --tertiary: var(--pl-tertiary); --on-tertiary: var(--pl-on-tertiary);
+    --tertiary-container: var(--pl-tertiary-container); --on-tertiary-container: var(--pl-on-tertiary-container);
+    --glow-1: var(--pl-glow-1); --glow-2: var(--pl-glow-2);
+    --glow-a: 26%; --glow-a2: 20%;
+    --sky-a: 50%; --sky-b: 34%;
     color-scheme: light;
   }
+}
+:root[data-scheme="light"] {
+  --background: #f5f7fb; --on-background: #111827;
+  --surface: #f5f7fb; --on-surface: #111827;
+  --surface-variant: #e4e9f2; --on-surface-variant: #4b5565;
+  --container-lowest: #ffffff; --container-low: #fbfcfe; --container: #ffffff;
+  --container-high: #eef2f8; --container-highest: #e6ebf3;
+  --outline: #b8c1cf; --outline-variant: #dde3ec;
+  --error: #c62828; --on-error: #ffffff;
+  --hero-top: #2f7be0; --hero-bottom: #6fb7f2;
+  --primary: var(--pl-primary); --on-primary: var(--pl-on-primary);
+  --primary-container: var(--pl-primary-container); --on-primary-container: var(--pl-on-primary-container);
+  --secondary: var(--pl-secondary); --on-secondary: var(--pl-on-secondary);
+  --secondary-container: var(--pl-secondary-container); --on-secondary-container: var(--pl-on-secondary-container);
+  --tertiary: var(--pl-tertiary); --on-tertiary: var(--pl-on-tertiary);
+  --tertiary-container: var(--pl-tertiary-container); --on-tertiary-container: var(--pl-on-tertiary-container);
+  --glow-1: var(--pl-glow-1); --glow-2: var(--pl-glow-2);
+  --glow-a: 26%; --glow-a2: 20%;
+  --sky-a: 50%; --sky-b: 34%;
+  color-scheme: light;
+}
+
+/* A WARNING alert in effect turns Today red (mobile shared/.../ui/theme/WarningTheme.kt).
+   [data-warning] arrives together with an explicit [data-scheme] from theme.ts, so both
+   schemes are addressed directly. */
+:root[data-warning][data-scheme="dark"] {
+  --primary: #ff8a80; --on-primary: #5c0000;
+  --primary-container: #6b1515; --on-primary-container: #ffdad6;
+  --secondary-container: #4a1515; --on-secondary-container: #ffdad6;
+  --background: #1a0b0d; --surface: #1a0b0d;
+  --surface-variant: #3d1f22; --on-surface-variant: #e0b8b5;
+  --container-low: #211012; --container: #2a1215;
+  --container-high: #331619; --container-highest: #3d1b1f;
+  --outline: #6b3a3a; --outline-variant: #4a2628;
+  --glow-1: #8e2424; --glow-2: #5e1212;
+}
+:root[data-warning][data-scheme="light"] {
+  --primary: #c62828; --on-primary: #ffffff;
+  --primary-container: #ffdad6; --on-primary-container: #410002;
+  --secondary-container: #ffe3e0; --on-secondary-container: #5c0f0f;
+  --background: #fff1f0; --surface: #fff1f0;
+  --surface-variant: #f9dedc; --on-surface-variant: #6e4b49;
+  --container-low: #fff8f7; --container: #fffbfa;
+  --container-high: #fce9e7; --container-highest: #f8dedb;
+  --outline: #e3b5b1; --outline-variant: #f3d3d0;
+  --glow-1: #e04b4b; --glow-2: #a51d1d;
 }
 
 * { box-sizing: border-box; }
@@ -82,10 +198,15 @@ kbd {
 :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 6px; }
 
 /* The transparent scaffold: the condition gradient lives behind the whole workspace, dimmed so
-   cards read; the hero carries the pure gradient like the mobile HeroCard does. */
+   cards read; the hero carries the pure gradient like the mobile HeroCard does. The family
+   glow — the palette's two colors, fixed at the top like the siblings' header aurora — rides
+   above it, gentle enough to leave the sky readable. */
 .backdrop {
   position: fixed; inset: 0; z-index: -1;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--hero-top) 78%, var(--background)), color-mix(in srgb, var(--hero-bottom) 62%, var(--background)));
+  background:
+    radial-gradient(1000px 420px at 14% -170px, color-mix(in srgb, var(--glow-1) var(--glow-a), transparent), transparent 70%),
+    radial-gradient(880px 380px at 86% -190px, color-mix(in srgb, var(--glow-2) var(--glow-a2), transparent), transparent 70%),
+    linear-gradient(180deg, color-mix(in srgb, var(--hero-top) var(--sky-a), var(--background)), color-mix(in srgb, var(--hero-bottom) var(--sky-b), var(--background)));
 }
 
 /* ---------- shell ---------- */
@@ -219,6 +340,14 @@ kbd {
 .chip-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
 .chip-dot.sun { background: var(--tertiary); }
 .glance-row { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Glance chips are buttons on the desktop: same height, hover affordance, and they jump to
+   the card that explains them. */
+.chip-btn {
+  border: 1px solid transparent; cursor: pointer; min-height: 36px; font: inherit;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+.chip-btn:hover { border-color: var(--outline); transform: translateY(-1px); }
+.chip-btn:active { transform: none; }
 .chip-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .filter-chip {
   display: inline-flex; align-items: center; gap: 6px;
@@ -265,6 +394,10 @@ kbd {
 @media (min-width: 1440px) {
   .today-subgrid { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
 }
+/* The rail keeps a family evenness: cards breathe the same minimum, heads share the weight. */
+.today-rail .card { min-height: 148px; }
+.card-head h2 { letter-spacing: 0.02em; }
+.card { scroll-margin-top: calc(var(--topbar-h) + 24px); }
 
 /* Hero card */
 .hero {
@@ -278,6 +411,7 @@ kbd {
 .hero-temp {
   /* displayLarge, mobile ui/theme/Theme.kt: 88/92, -2px tracking, Light 300. */
   font-size: 88px; line-height: 92px; letter-spacing: -2px; font-weight: 300;
+  font-variant-numeric: tabular-nums;
 }
 .hero-desc { font-size: 17px; font-weight: var(--w-semibold); }
 .hero-line { margin-top: 4px; font-size: 14px; opacity: 0.9; }
@@ -286,16 +420,18 @@ kbd {
 .hero-wear { font-size: 14px; opacity: 0.92; }
 .hero-details {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 12px 18px;
-  margin: 18px 0 0; padding-top: 16px; border-top: 1px solid rgb(255 255 255 / 0.22);
+  margin: 18px 0 0; padding-top: 16px; border-top: 1px solid rgb(255 255 255 / 0.16);
 }
+/* Four equal columns once there's room; the details read as one tidy row. */
+@media (min-width: 1100px) { .hero-details { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .hero-details dt { font-size: 12px; opacity: 0.8; }
 .hero-details dd { margin: 0; font-size: 15px; font-weight: var(--w-medium); }
 .hero-foot { display: flex; align-items: center; gap: 10px; margin-top: auto; }
 .source-badge {
   display: inline-flex; align-items: center; gap: 8px;
-  background: rgb(255 255 255 / 0.18); border-radius: 50px;
-  padding: 6px 12px; font-size: 12px; max-width: 100%;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  background: rgb(255 255 255 / 0.14); border: 1px solid rgb(255 255 255 / 0.22);
+  border-radius: 50px; padding: 5px 12px; font-size: 12px; font-weight: var(--w-medium);
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .source-dot { width: 8px; height: 8px; border-radius: 50%; background: rgb(255 255 255 / 0.8); flex-shrink: 0; }
 @media (max-width: 759px) {
@@ -315,6 +451,8 @@ kbd {
 .alert-banner .alert-spot.on-solid { opacity: 0.98; }
 .alert-banner .alert-sub { font-size: 13px; opacity: 0.9; }
 .alert-banner .alert-sub.on-solid { opacity: 0.92; }
+.alert-chevron { margin-left: auto; flex-shrink: 0; opacity: 0.7; }
+.alert-banner:hover .alert-chevron { opacity: 1; transform: translateX(2px); }
 
 /* Hourly table (ForecastSections.kt columns), desktop-complete with clouds + thunder. */
 .hourly { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -326,11 +464,20 @@ kbd {
 }
 .hourly tbody th { text-align: left; color: var(--on-surface-variant); font-weight: var(--w-medium); }
 .hourly td.strong { font-weight: var(--w-semibold); }
-.hourly td.wet { color: var(--primary); font-weight: var(--w-semibold); }
+.hourly td.wet { color: var(--primary); font-weight: var(--w-semibold); background: color-mix(in srgb, var(--primary) 9%, transparent); }
 .hourly tbody tr { border-top: 1px solid var(--outline-variant); }
+.hourly tbody tr:nth-child(even) { background: color-mix(in srgb, var(--on-background) 3.5%, transparent); }
+.hourly tbody tr:nth-child(even):hover { background: color-mix(in srgb, var(--on-background) 7%, transparent); }
 .hourly tbody tr:hover { background: color-mix(in srgb, var(--on-background) 5%, transparent); }
 .hourly tbody tr.new-day { border-top: 1px dashed var(--outline); }
-.wind-cell { display: inline-flex; align-items: center; gap: 3px; color: var(--on-surface-variant); }
+.wind-cell { display: inline-flex; align-items: center; gap: 5px; color: var(--on-surface-variant); }
+.wind-cell svg { flex: none; }
+/* The temperature sparkline strip above the table. */
+.hourly-strip { position: relative; margin: -2px 0 10px; }
+.hourly-spark { display: block; width: 100%; height: auto; }
+.hourly-strip-lo, .hourly-strip-hi { position: absolute; top: 2px; font-variant-numeric: tabular-nums; }
+.hourly-strip-lo { left: 2px; }
+.hourly-strip-hi { right: 2px; }
 @media (min-width: 1100px) { .hourly-scroll { max-height: 430px; overflow: auto; } }
 
 /* Daily rows with the shared temperature ramp */
@@ -344,9 +491,26 @@ kbd {
 .daily-head:hover { background: color-mix(in srgb, var(--on-background) 5%, transparent); }
 .daily-name { font-weight: var(--w-semibold); font-size: 14px; }
 .daily-pop { font-size: 12px; color: var(--primary); text-align: right; }
-.daily-low, .daily-high { font-size: 14px; font-weight: var(--w-semibold); text-align: right; }
-.daily-bar { width: 100%; height: 6px; }
-.daily-details { display: flex; flex-direction: column; gap: 8px; padding: 4px 0 12px; }
+.daily-low, .daily-high { font-size: 14px; font-weight: var(--w-semibold); text-align: right; font-variant-numeric: tabular-nums; }
+.daily-bar-wrap { position: relative; display: block; height: 8px; }
+.daily-bar { width: 100%; height: 8px; }
+/* On wide screens the numbers move inside the bar ends; the outer columns stay for narrow. */
+.daily-bar-lo, .daily-bar-hi {
+  display: none; position: absolute; top: 50%; transform: translateY(-50%);
+  font-size: 9.5px; font-weight: var(--w-semibold); font-style: normal; color: #fff;
+  text-shadow: 0 0 3px rgb(0 0 0 / 0.55); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+@media (min-width: 1440px) {
+  .daily-bar-lo, .daily-bar-hi { display: inline; }
+  .daily-low, .daily-high { display: none; }
+  .daily-head { grid-template-columns: 64px 30px 34px minmax(0, 1fr); padding-right: 8px; }
+}
+.daily-details { display: flex; flex-direction: column; gap: 10px; padding: 4px 0 12px; }
+.daily-halves { display: flex; flex-direction: column; gap: 8px; }
+@media (min-width: 1100px) {
+  .daily-halves { flex-direction: row; gap: 28px; }
+  .daily-half { flex: 1; min-width: 0; }
+}
 .daily-half { display: flex; align-items: center; gap: 10px; }
 .daily-half strong { min-width: 42px; font-size: 13px; }
 .daily-half span { color: var(--on-surface-variant); font-size: 13px; }
@@ -384,65 +548,126 @@ kbd {
 .aqi-fill { display: block; height: 100%; border-radius: 5px; }
 .aqi-value { font-size: 13px; font-weight: var(--w-semibold); text-align: right; }
 .uv-block { margin-top: 8px; }
-.uv-spark { width: 100%; height: auto; }
+.uv-title { margin: 2px 0 -2px; }
+.aqi-scale { position: relative; height: 32px; margin: 2px 0 -4px; }
+.aqi-scale-ramp { position: absolute; top: 0; left: 0; right: 0; height: 10px; border-radius: 5px; }
+.aqi-scale-tick {
+  position: absolute; top: 14px; transform: translateX(-50%);
+  font-size: 10px; color: var(--on-surface-variant); font-variant-numeric: tabular-nums;
+}
+.aqi-scale-tick::before { content: ""; position: absolute; top: -5px; left: 50%; width: 1px; height: 4px; background: var(--outline); }
+.aqi-scale-dot {
+  position: absolute; top: 1px; width: 8px; height: 8px; border-radius: 50%; transform: translateX(-50%);
+  background: var(--container); border: 2.5px solid var(--primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--container) 75%, transparent);
+}
+.uv-spark { display: block; width: 100%; height: 96px; }
 .uv-labels { display: flex; justify-content: space-between; }
 .kp-strip { display: flex; align-items: flex-end; gap: 4px; height: 72px; }
 .kp-bar-wrap { flex: 1; height: 100%; display: flex; align-items: flex-end; }
 .kp-bar { width: 100%; border-radius: 4px 4px 0 0; min-height: 4px; }
 
-/* Rivers & tides */
-.gage-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-.gage-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
-.gage-head strong { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gage-numbers { font-size: 13px; }
-.gage-trend { display: inline-flex; align-items: center; gap: 3px; font-size: 13px; font-weight: var(--w-medium); }
+/* Rivers & tides — Outlook hero numbers, not bullet lists */
+.gage-hero { display: flex; flex-direction: column; gap: 2px; }
+.gage-hero-name { font-weight: var(--w-semibold); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gage-flow {
+  display: flex; align-items: baseline; gap: 8px;
+  font-size: 36px; line-height: 1.1; font-weight: var(--w-semibold); letter-spacing: -1.5px;
+  font-variant-numeric: tabular-nums;
+}
+.gage-flow span { font-size: 13px; font-weight: var(--w-medium); letter-spacing: 0; color: var(--on-surface-variant); }
+.gage-hero-meta { font-size: 12.5px; }
+.trend-chip {
+  display: inline-flex; align-items: center; gap: 5px; width: fit-content; margin-top: 6px;
+  font-size: 12.5px; font-weight: var(--w-semibold); border-radius: 999px; padding: 4px 11px;
+  background: color-mix(in srgb, var(--on-surface-variant) 12%, transparent);
+}
+.gage-more { list-style: none; margin: 10px 0 0; padding: 0; }
+.gage-more li {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto 62px; gap: 10px; align-items: baseline;
+  font-size: 12.5px; padding: 5px 0; border-top: 1px solid var(--outline-variant);
+}
+.gage-more li span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gage-more li b { font-variant-numeric: tabular-nums; }
+.gage-more li span:last-child { text-align: right; }
 .tide-state { font-size: 14px; }
-.tide-list { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.tide-list li { display: grid; grid-template-columns: 48px 1fr auto; gap: 8px; font-size: 13px; }
+.tide-curve { display: block; width: 100%; height: auto; margin-top: 6px; }
+.tide-curve text { font-family: inherit; font-variant-numeric: tabular-nums; }
+.tide-curve .tide-ht { font-size: 9.5px; font-weight: var(--w-semibold); fill: var(--on-surface); }
+.tide-curve .tide-t { font-size: 9px; fill: var(--on-surface-variant); }
+.tide-curve .tide-now { font-size: 8.5px; letter-spacing: 0.08em; fill: var(--on-surface-variant); }
 
-/* Pollen */
-.pollen-row { display: grid; grid-template-columns: 56px 1fr 92px; align-items: center; gap: 8px; padding: 3px 0; }
+/* Pollen — slim rows for the Outlook column */
+.pollen-row { display: grid; grid-template-columns: 52px minmax(0, 1fr) 88px; align-items: center; gap: 8px; padding: 1.5px 0; }
+.pollen-row .aqi-track { height: 7px; border-radius: 4px; }
+.pollen-row .aqi-fill { border-radius: 4px; }
 .pollen-name { font-size: 12.5px; }
 .pollen-cat { font-size: 11.5px; font-weight: var(--w-semibold); text-align: right; }
-.pollen-days { display: flex; justify-content: space-between; gap: 4px; margin-top: 10px; }
+.pollen-days { display: flex; justify-content: space-between; gap: 4px; margin-top: 10px; border-top: 1px solid var(--outline-variant); padding-top: 8px; }
 .pollen-day { display: flex; flex-direction: column; align-items: center; font-size: 11.5px; gap: 1px; }
 
-/* Activities */
-.activity-day { display: flex; flex-direction: column; gap: 4px; }
-.activity-day-label { font-size: 13px; font-weight: var(--w-semibold); color: var(--on-surface-variant); }
-.activity-row {
-  display: flex; align-items: flex-start; gap: 12px; width: 100%; text-align: left;
-  background: none; border: 0; border-radius: 14px; padding: 8px 6px; cursor: pointer;
+/* Activities — the Outlook heat matrix and today's ring row */
+.board-card .card-body { gap: 10px; }
+.ring-row { display: flex; gap: 4px; overflow-x: auto; padding: 2px 2px 4px; scrollbar-width: thin; }
+.ring-pick {
+  display: inline-flex; flex-direction: column; align-items: center; gap: 5px; min-width: 76px;
+  padding: 8px 6px 6px; background: none; border: 1.5px solid transparent; border-radius: 16px;
+  cursor: pointer; font-size: 11.5px; font-weight: var(--w-medium); color: var(--on-surface-variant);
 }
-.activity-row:hover { background: color-mix(in srgb, var(--on-background) 5%, transparent); }
-.activity-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
-.activity-label { font-weight: var(--w-semibold); font-size: 14px; display: flex; align-items: center; gap: 8px; }
-.activity-overnight { font-style: normal; font-size: 10.5px; color: var(--on-surface-variant); font-weight: var(--w-medium); }
-.activity-sub { font-size: 12.5px; color: var(--on-surface-variant); }
-.activity-tips { display: flex; flex-direction: column; gap: 3px; margin-top: 6px; font-size: 12.5px; color: var(--on-surface-variant); }
-.activity-strip {
-  display: flex; align-items: center; gap: 10px; padding: 7px 6px;
-  border-top: 1px solid var(--outline-variant); font-size: 13px;
+.ring-pick:hover { background: color-mix(in srgb, var(--on-background) 5%, transparent); color: var(--on-surface); }
+.ring-pick.on { border-color: var(--primary); background: var(--primary-container); color: var(--on-primary-container); }
+.heat-wrap { overflow-x: auto; padding-bottom: 2px; }
+.heat { border-collapse: separate; border-spacing: 3px; width: 100%; min-width: 540px; }
+.heat thead th { font-size: 11.5px; font-weight: var(--w-semibold); color: var(--on-surface-variant); text-align: center; padding: 2px 4px 4px; }
+.heat thead th.is-today { color: var(--primary); }
+.heat tbody th { text-align: left; font-size: 12.5px; font-weight: var(--w-medium); color: var(--on-surface); white-space: nowrap; padding-right: 6px; }
+.heat tr.row-on th { color: var(--primary); font-weight: var(--w-semibold); }
+.heat:has(tr.row-on) tbody tr:not(.row-on) td { opacity: 0.4; }
+.heat td {
+  border-radius: 10px; text-align: center; padding: 8px 2px; cursor: default;
+  font-size: 12.5px; font-weight: var(--w-semibold); font-variant-numeric: tabular-nums;
 }
-.strip-day { width: 64px; flex: none; color: var(--on-surface-variant); font-weight: var(--w-medium); }
-.strip-scores { display: flex; flex-wrap: wrap; gap: 12px; }
-.strip-score { display: inline-flex; gap: 4px; align-items: baseline; font-weight: var(--w-semibold); font-size: 12px; }
-.strip-score b { font-variant-numeric: tabular-nums; }
+.heat td.is-today { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--primary) 55%, transparent); }
+.heat td.off { background: color-mix(in srgb, var(--on-surface-variant) 8%, transparent); color: var(--on-surface-variant); font-weight: var(--w-regular); opacity: 0.7; }
+.heat-overnight { font-style: normal; font-size: 10px; color: var(--on-surface-variant); margin-left: 6px; border: 1px solid var(--outline-variant); border-radius: 6px; padding: 0 5px; }
+.board-foot {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px;
+  border-top: 1px solid var(--outline-variant); padding-top: 10px;
+}
+.best-line { font-size: 13.5px; }
+.best-line b { font-weight: var(--w-semibold); }
+.band-key { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11px; color: var(--on-surface-variant); }
+.band-key span { display: inline-flex; align-items: center; gap: 5px; }
+.band-key i { width: 9px; height: 9px; border-radius: 3px; }
 
-/* Drying */
+/* Drying — the week as colored blocks, one summary line */
 .dry-best { display: flex; align-items: center; gap: 14px; }
 .dry-none { font-weight: var(--w-semibold); }
 .dry-rain { font-size: 13px; font-weight: var(--w-medium); }
-.dry-strip { display: flex; justify-content: space-between; gap: 4px; padding-top: 4px; }
-.dry-day { display: flex; flex-direction: column; align-items: center; font-size: 11px; gap: 1px; }
-.dry-day b { font-size: 13.5px; }
+.dry-band { display: flex; gap: 4px; margin-top: 6px; }
+.dry-cell { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 10.5px; }
+.dry-block { width: 100%; height: 30px; border-radius: 8px; }
+.dry-block.best { box-shadow: inset 0 0 0 2px var(--on-surface); }
 .score-ring { position: relative; display: inline-flex; flex: none; }
 .score-ring-num { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: var(--w-semibold); }
 
 /* Garden / foliage / sap */
-.garden-frost { font-weight: var(--w-semibold); }
+.garden-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.garden-chip {
+  display: inline-flex; align-items: center; gap: 7px; width: fit-content;
+  border-radius: 999px; padding: 7px 12px; font-size: 12.5px; font-weight: var(--w-semibold);
+  background: color-mix(in srgb, var(--on-surface-variant) 12%, transparent); color: var(--on-surface);
+}
+.garden-chip.frost { background: var(--secondary-container); color: var(--on-secondary-container); }
+.garden-gdd { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.15; }
+.garden-gdd b { font-size: 30px; font-weight: var(--w-semibold); letter-spacing: -1px; font-variant-numeric: tabular-nums; }
+.garden-gdd span { font-size: 10.5px; color: var(--on-surface-variant); text-align: right; }
 .foliage-stage { font-weight: var(--w-semibold); font-size: 15px; }
-.foliage-bar { width: 100%; height: auto; margin-top: 8px; }
+.foliage-strip { position: relative; height: 10px; border-radius: 5px; margin: 12px 0 4px; }
+.foliage-marker {
+  position: absolute; top: 50%; width: 16px; height: 16px; border-radius: 50%; transform: translate(-50%, -50%);
+  background: #fff; border: 2.5px solid var(--on-surface); box-shadow: 0 1px 5px rgb(0 0 0 / 0.35);
+}
 .foliage-labels { display: flex; justify-content: space-between; }
 .sap-headline { font-weight: var(--w-semibold); }
 .sap-strip { display: flex; justify-content: space-between; gap: 4px; padding: 6px 0 2px; }
@@ -454,11 +679,19 @@ kbd {
 .content-fill .radar-layout { flex: 1; }
 .radar-map { position: relative; min-width: 0; background: var(--background); }
 .radar-host { position: absolute; inset: 0; background: var(--background); }
-.leaflet-container { font: inherit; }
+.leaflet-container { font: inherit; background: var(--container-lowest); }
 .leaflet-layer, .leaflet-tile-container { transition: opacity 0.35s ease; }
 .leaflet-control-attribution { font-size: 10px; background: color-mix(in srgb, var(--container) 85%, transparent); color: var(--on-surface-variant); }
 .leaflet-control-attribution a { color: var(--primary); }
 .radar-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 300; }
+
+/* The USGS topo basemap (RadarMap.desktop.kt): the light raster is repainted for dark mode the
+   way the desktop draws it through a dark color matrix — inverted, desaturated and dimmed — so
+   land reads as soft slate and the reflectivity above it pops. data-scheme is explicit
+   (theme.ts), so switching the scheme live restyles the tiles. */
+.samw-basemap { transition: filter 0.3s ease; }
+:root[data-scheme="dark"] .samw-basemap { filter: invert(0.92) hue-rotate(180deg) saturate(0.45) brightness(0.85); }
+:root[data-scheme="light"] .samw-basemap { filter: saturate(0.85); }
 
 .dbz-card {
   position: absolute; left: 12px; bottom: 12px; z-index: 500; width: 190px;
@@ -544,11 +777,83 @@ kbd {
 .info-card { display: flex; align-items: center; gap: 12px; }
 .none-card { max-width: 640px; }
 
-/* ---------- Outlook groups ---------- */
-.outlook-grid { display: flex; flex-direction: column; gap: 24px; }
-.outlook-sub { font-size: 13px; }
-.group-label { font-size: 15px; padding-left: 4px; }
-.group-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; align-items: start; }
+/* Amber, not red: a service hiccup that the app is already handling. */
+.slow-pill {
+  display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+  padding: 4px 11px; border-radius: 999px; font-size: 12px; font-weight: var(--w-semibold);
+  background: color-mix(in srgb, #E0A800 16%, var(--container));
+  border: 1px solid color-mix(in srgb, #E0A800 42%, transparent);
+  color: var(--on-surface);
+}
+.slow-pill svg { color: #C98A00; flex-shrink: 0; }
+.stale-note { font-size: 11.5px; font-weight: var(--w-medium); color: var(--on-surface-variant); font-style: normal; }
+
+/* ---------- Outlook dashboard ----------
+   Bands as uppercase letter-spaced labels (the rail's PLACES idiom) over a 12-column grid;
+   cards span by weight so laptop and ultrawide both stay balanced. Loose text rides a glass
+   pill: the page background is the sky, day or night, and neither scheme's muted color is
+   guaranteed to contrast with it. */
+.outlook-grid { display: flex; flex-direction: column; gap: 20px; align-items: flex-start; }
+.outlook-sub {
+  font-size: 13px; align-self: flex-start; width: 100%; max-width: fit-content;
+  padding: 6px 14px; border-radius: 999px;
+  background: color-mix(in srgb, var(--container) 74%, transparent);
+  backdrop-filter: blur(8px);
+}
+.outlook-grid > .card, .outlook-grid > .week-glance, .outlook-grid > section { width: 100%; }
+.band-label {
+  display: inline-block; width: fit-content;
+  font-size: 11.5px; font-weight: var(--w-semibold); text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--on-surface-variant); padding: 4px 12px; margin-bottom: 10px; border-radius: 999px;
+  background: color-mix(in srgb, var(--container) 62%, transparent);
+  backdrop-filter: blur(8px);
+}
+.outlook-band { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.outlook-band > .col-4 { grid-column: span 4; }
+.outlook-band > .col-6 { grid-column: span 6; }
+.outlook-band > .col-8 { grid-column: span 8; }
+.outlook-band > .col-12 { grid-column: 1 / -1; }
+.outlook-band > * { min-width: 0; }
+.outlook-side { display: flex; flex-direction: column; gap: 16px; }
+
+/* The week at a glance: bold stat tiles, one accent stripe each, big tabular numerals. */
+.week-glance { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+.stat-tile {
+  position: relative; overflow: hidden; min-height: 118px;
+  background: var(--container); border-radius: 20px; padding: 14px 18px 12px;
+  box-shadow: 0 2px 12px rgb(0 0 0 / 0.12);
+  display: flex; flex-direction: column; gap: 1px;
+}
+.stat-tile::after {
+  content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px;
+  background: var(--stat-color, var(--primary)); opacity: 0.9;
+}
+.stat-label {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 11px; font-weight: var(--w-semibold); text-transform: uppercase; letter-spacing: 0.07em;
+  color: var(--on-surface-variant);
+}
+.stat-label svg { color: var(--stat-color, var(--primary)); flex-shrink: 0; }
+.stat-num {
+  font-size: 34px; line-height: 1.2; font-weight: var(--w-semibold); letter-spacing: -1.2px;
+  font-variant-numeric: tabular-nums; color: var(--stat-color, var(--on-surface));
+}
+.stat-unit { font-size: 13px; font-weight: var(--w-medium); letter-spacing: 0; color: var(--on-surface-variant); margin-left: 6px; }
+.stat-note { font-size: 12.5px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+@media (min-width: 1600px) {
+  /* Ultrawide: the matrix earns more air, the side stack stays slim. */
+  .outlook-band > .col-8 { grid-column: span 8; }
+}
+@media (max-width: 1099px) {
+  .outlook-band > .col-8 { grid-column: 1 / -1; }
+  .outlook-band > .col-4 { grid-column: span 6; }
+  .outlook-band > .col-4:only-of-type { grid-column: 1 / -1; }
+  .outlook-side { flex-direction: row; flex-wrap: wrap; }
+  .outlook-side > * { flex: 1 1 260px; }
+}
+@media (max-width: 759px) {
+  .outlook-band > * { grid-column: 1 / -1 !important; }
+}
 
 /* ---------- Command palette ---------- */
 .palette-backdrop {
@@ -610,6 +915,19 @@ kbd {
 .shortcut-list li { display: flex; align-items: center; gap: 14px; }
 .shortcut-list kbd { flex: none; min-width: 88px; text-align: center; }
 .switch-label { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13.5px; }
+
+/* Settings › Theme color: the family's swatch chips (two-tone dot, label under; Music's
+   theme-choice, our column shape). */
+.theme-picker { display: flex; flex-wrap: wrap; gap: 10px; }
+.theme-choice {
+  display: inline-flex; flex-direction: column; align-items: center; gap: 7px;
+  min-width: 84px; padding: 10px 12px 9px; border-radius: 16px; cursor: pointer;
+  border: 2px solid var(--outline-variant); background: var(--container-high); color: var(--on-surface);
+  font-size: 12.5px; font-weight: var(--w-semibold);
+}
+.theme-choice:hover { border-color: var(--outline); }
+.theme-choice.is-selected { border-color: var(--primary); background: var(--primary-container); color: var(--on-primary-container); }
+.theme-swatch { width: 28px; height: 28px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.28), 0 1px 5px rgb(0 0 0 / 0.25); }
 
 /* Onboarding */
 .onboarding {

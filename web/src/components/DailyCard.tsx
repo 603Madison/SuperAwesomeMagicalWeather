@@ -49,19 +49,30 @@ export function DailyCard({ daily, f, timeZone }: { daily: DayPeriod[]; f: Forma
               <WeatherIcon condition={d.day?.icon} size={26} label={`${d.day?.text ?? d.day?.condition ?? ""} daytime`} />
               <span className="daily-pop">{d.pop != null && d.pop >= 20 ? `${d.pop}%` : ""}</span>
               <span className="daily-low">{f.temperature(d.lowC)}</span>
-              <svg className="daily-bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true">
-                <rect x={left} y={1} width={width} height={4} rx={2} fill="url(#temp-bar)" />
-              </svg>
+              <span className="daily-bar-wrap">
+                <svg className="daily-bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true">
+                  <rect x={left} y={1} width={width} height={4} rx={2} fill="url(#temp-bar)" />
+                </svg>
+                {/* At ≥1440px the numbers move inside the bar ends (desktop nicety; hidden below). */}
+                {width >= 17 && (
+                  <>
+                    <i className="daily-bar-lo" style={{ left: `calc(${Math.min(left, 86)}% + 4px)` }}>{f.temperature(d.lowC)}</i>
+                    <i className="daily-bar-hi" style={{ right: `calc(${Math.max(100 - left - width, 0)}% + 4px)` }}>{f.temperature(d.highC)}</i>
+                  </>
+                )}
+              </span>
               <span className="daily-high">{f.temperature(d.highC)}</span>
             </button>
             {isOpen && (
               <div className="daily-details">
-                <Half label="Day" icon={d.day?.icon} text={d.day?.text}
-                  wind={d.day?.windSpeedKph != null ? f.wind(d.day.windSpeedKph, d.day.windDirection) : null}
-                  precip={d.day?.precipMm} f={f} />
-                <Half label="Night" icon={d.night?.icon} text={d.night?.text}
-                  wind={d.night?.windSpeedKph != null ? f.wind(d.night.windSpeedKph, d.night.windDirection) : null}
-                  precip={d.night?.precipMm} f={f} />
+                <div className="daily-halves">
+                  <Half label="Day" icon={d.day?.icon} text={d.day?.text}
+                    wind={d.day?.windSpeedKph != null ? f.wind(d.day.windSpeedKph, d.day.windDirection) : null}
+                    precip={d.day?.precipMm} f={f} />
+                  <Half label="Night" icon={d.night?.icon} text={d.night?.text}
+                    wind={d.night?.windSpeedKph != null ? f.wind(d.night.windSpeedKph, d.night.windDirection) : null}
+                    precip={d.night?.precipMm} f={f} />
+                </div>
                 <div className="daily-grid">
                   <Detail label="Precipitation" value={
                     [d.pop != null ? `${d.pop}%` : null,

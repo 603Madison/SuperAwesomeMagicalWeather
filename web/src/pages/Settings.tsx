@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import { NavLink } from "react-router-dom";
 import { CloudSun, MapPin, MonitorSmartphone, Moon, Sun } from "lucide-react";
-import { sortedPlaces, useSettings, useWeather } from "../lib/state";
-import type { ThemeMode } from "../lib/theme";
+import { sortedPlaces, useIsDark, useSettings, useWeather } from "../lib/state";
+import { PALETTES, type ThemeMode } from "../lib/theme";
 import { WeatherCard } from "../components/WeatherCard";
 
 /**
@@ -17,6 +17,9 @@ export function Settings() {
   const setTheme = useSettings((s) => s.setTheme);
   const boldText = useSettings((s) => s.boldText);
   const setBoldText = useSettings((s) => s.setBoldText);
+  const palette = useSettings((s) => s.palette);
+  const setPalette = useSettings((s) => s.setPalette);
+  const dark = useIsDark();
   const active = useSettings((s) => s.active);
   const places = useSettings((s) => s.places);
   const setActive = useSettings((s) => s.setActive);
@@ -66,6 +69,31 @@ export function Settings() {
             <span>Collapse the sidebar</span>
           </label>
         </p>
+      </WeatherCard>
+
+      <WeatherCard title="Theme color">
+        <div className="theme-picker" role="group" aria-label="Theme color">
+          {PALETTES.map((p) => {
+            const swatch = dark ? p.dark : p.light;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                className={`theme-choice ${palette === p.id ? "is-selected" : ""}`}
+                aria-pressed={palette === p.id}
+                onClick={() => setPalette(p.id)}
+              >
+                <span
+                  className="theme-swatch"
+                  aria-hidden="true"
+                  style={{ background: `linear-gradient(135deg, ${swatch[0]} 0 50%, ${swatch[1]} 50% 100%)` }}
+                />
+                {p.name}
+              </button>
+            );
+          })}
+        </div>
+        <p className="fineprint muted">The same themes as the other SuperAwesomeMagical apps. Brand is the app's own blue.</p>
       </WeatherCard>
 
       <WeatherCard title="Default place">

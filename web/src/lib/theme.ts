@@ -3,75 +3,35 @@ import { alertCategory } from "./api";
 
 export type ThemeMode = "system" | "light" | "dark";
 
-/** The mobile app's ui/.../BrandColors.kt, light and dark, as CSS custom properties. */
-const LIGHT: Record<string, string> = {
-  "--primary": "#2563EB", "--on-primary": "#ffffff",
-  "--primary-container": "#DCE6FF", "--on-primary-container": "#0B2A6B",
-  "--secondary": "#0E7FB8", "--on-secondary": "#ffffff",
-  "--secondary-container": "#D5EEFB", "--on-secondary-container": "#07344C",
-  "--tertiary": "#B45309", "--on-tertiary": "#ffffff",
-  "--tertiary-container": "#FFE6C7", "--on-tertiary-container": "#4A2304",
-  "--background": "#F5F7FB", "--on-background": "#111827",
-  "--surface": "#F5F7FB", "--on-surface": "#111827",
-  "--surface-variant": "#E4E9F2", "--on-surface-variant": "#4B5565",
-  "--container-lowest": "#FFFFFF", "--container-low": "#FBFCFE", "--container": "#FFFFFF",
-  "--container-high": "#EEF2F8", "--container-highest": "#E6EBF3",
-  "--outline": "#B8C1CF", "--outline-variant": "#DDE3EC",
-  "--error": "#C62828", "--on-error": "#ffffff",
-};
-
-const DARK: Record<string, string> = {
-  "--primary": "#8DB4FF", "--on-primary": "#0A1E4A",
-  "--primary-container": "#1D3B85", "--on-primary-container": "#DCE6FF",
-  "--secondary": "#7CCBF2", "--on-secondary": "#00344D",
-  "--secondary-container": "#0D4A6B", "--on-secondary-container": "#D5EEFB",
-  "--tertiary": "#FFB86B", "--on-tertiary": "#4A2304",
-  "--tertiary-container": "#6B3A0C", "--on-tertiary-container": "#FFE6C7",
-  "--background": "#0B1220", "--on-background": "#E5E9F0",
-  "--surface": "#0B1220", "--on-surface": "#E5E9F0",
-  "--surface-variant": "#1E293B", "--on-surface-variant": "#A9B4C6",
-  "--container-lowest": "#070C16", "--container-low": "#0F1828", "--container": "#131D30",
-  "--container-high": "#1A2539", "--container-highest": "#223047",
-  "--outline": "#3B4A63", "--outline-variant": "#263349",
-  "--error": "#FF8A80", "--on-error": "#5C0000",
-};
-
-/** The mobile app's shared/.../ui/theme/Theme.kt WarningTheme: Today goes red while a warning is out. */
-const WARNING_LIGHT: Record<string, string> = {
-  "--primary": "#C62828", "--on-primary": "#ffffff",
-  "--primary-container": "#FFDAD6", "--on-primary-container": "#410002",
-  "--secondary-container": "#FFE3E0", "--on-secondary-container": "#5C0F0F",
-  "--background": "#FFF1F0", "--surface": "#FFF1F0",
-  "--surface-variant": "#F9DEDC", "--on-surface-variant": "#6E4B49",
-  "--container-low": "#FFF8F7", "--container": "#FFFBFA",
-  "--container-high": "#FCE9E7", "--container-highest": "#F8DEDB",
-  "--outline": "#E3B5B1", "--outline-variant": "#F3D3D0",
-};
-
-const WARNING_DARK: Record<string, string> = {
-  "--primary": "#FF8A80", "--on-primary": "#5C0000",
-  "--primary-container": "#6B1515", "--on-primary-container": "#FFDAD6",
-  "--secondary-container": "#4A1515", "--on-secondary-container": "#FFDAD6",
-  "--background": "#1A0B0D", "--surface": "#1A0B0D",
-  "--surface-variant": "#3D1F22", "--on-surface-variant": "#E0B8B5",
-  "--container-low": "#211012", "--container": "#2A1215",
-  "--container-high": "#331619", "--container-highest": "#3D1B1F",
-  "--outline": "#6B3A3A", "--outline-variant": "#4A2628",
-};
+/** The palettes Settings › Theme color offers: the family four plus our Brand (mobile BrandColors.kt). */
+export type PaletteId = "brand" | "aurora" | "violet" | "ocean" | "ember";
 
 /**
- * Paint the brand palette on the document root. Mobile parity: core/.../model/Models.kt
- * hasActiveWarning — only a WARNING-level alert (not a watch, advisory or statement) flips red.
+ * Settings swatches: primary + secondary per palette, dark and light sets — the same hexes the
+ * stylesheet carries in its --pd-…/--pl-… blocks (the siblings' PALETTES list, same idea).
  */
-export function applyPalette(dark: boolean, warning: boolean, bold = false): void {
+export const PALETTES: { id: PaletteId; name: string; dark: [string, string]; light: [string, string] }[] = [
+  { id: "aurora", name: "Aurora", dark: ["#cdbdff", "#62e0b3"], light: ["#6a3fd6", "#00805e"] },
+  { id: "violet", name: "Violet", dark: ["#cfbdff", "#ffb1c8"], light: ["#5b3fd1", "#8e3f5c"] },
+  { id: "ocean", name: "Ocean", dark: ["#a6c8ff", "#5dd5e8"], light: ["#1d5fc9", "#00788a"] },
+  { id: "ember", name: "Ember", dark: ["#ffb59a", "#ffb1c8"], light: ["#b4471a", "#9c3f60"] },
+  { id: "brand", name: "Brand", dark: ["#8db4ff", "#7ccbf2"], light: ["#2563eb", "#0e7fb8"] },
+];
+
+/**
+ * Put the palette, scheme and warning state on the document root; styles.css maps them onto the
+ * semantic tokens (no inline var overrides — the family architecture from Music/Health). Only the
+ * condition-driven sky stays inline: --hero-top/--hero-bottom via applyBackdrop below.
+ */
+export function applyPalette(dark: boolean, warning: boolean, bold = false, palette: PaletteId = "aurora"): void {
   const root = document.documentElement;
   root.dataset.scheme = dark ? "dark" : "light";
-  // Settings › Bold text, like the Music/Health web apps and a phone's own accessibility setting.
+  root.dataset.palette = palette;
+  // Mobile parity: Models.kt hasActiveWarning — only a WARNING-level alert flips Today red; the
+  // stylesheet repaints through its :root[data-warning][data-scheme=…] blocks.
+  if (warning) root.dataset.warning = ""; else delete root.dataset.warning;
+  // Settings › Bold text, like the Music/Health web apps and a phone’s own accessibility setting.
   if (bold) root.dataset.bold = ""; else delete root.dataset.bold;
-  const base = dark ? DARK : LIGHT;
-  const override = warning ? (dark ? WARNING_DARK : WARNING_LIGHT) : {};
-  for (const [name, value] of Object.entries({ ...base, ...override })) root.style.setProperty(name, value);
-  root.style.setProperty("color-scheme", dark ? "dark" : "light");
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#0B1220" : "#F5F7FB");
 }
 

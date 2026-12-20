@@ -5,6 +5,7 @@ import { sapInSeason, sapReport, type SapRating } from "../../lib/seasonal";
 import { sapColor, CAUTION_ORANGE } from "../../lib/theme";
 import { addDays, todayDateInZone, weekday } from "../../lib/time";
 import { WeatherCard } from "../WeatherCard";
+import { StaleNote } from "../ui";
 
 const RATING_LABEL: Record<SapRating, string> = { none: "–", light: "light", good: "good", great: "great" };
 
@@ -34,7 +35,7 @@ export function SapCard({ daily, hourly, history, f, latitude, timeZone }: {
         .map((d) => (d.date === today ? "today" : weekday(d.date))).join(", ")}`;
   const week = report.days.length >= 7 ? report.days : padWeek(report.days, today);
   return (
-    <WeatherCard title="Maple sap">
+    <WeatherCard title="Maple sap" action={<StaleNote slice="history" />}>
       <p className="sap-headline">{headline}</p>
       {report.note === "warm_nights" && <p className="muted" style={{ color: CAUTION_ORANGE }}>Several nights above freezing: flow slows, and buds may end the season soon</p>}
       {report.note === "deep_freeze" && <p className="muted">Trees stay frozen: no flow until days get above freezing</p>}

@@ -3,11 +3,14 @@ import { Link } from "react-router-dom";
 import { activePlace, useSettings, useWeather } from "../lib/state";
 import { Formatter } from "../lib/units";
 import { nowMinutesInZone, todayDateInZone } from "../lib/time";
+import { activityContext, scoreActivities } from "../lib/activities";
+import { sapInSeason } from "../lib/seasonal";
 import { gageRising, nearbyWaterTempC, nearestGage } from "../lib/water";
 import { hasWarningLevel } from "../lib/theme";
 import { SunArc } from "../components/SunArc";
 import { Notice } from "../components/ui";
-import { ActivitiesCard } from "../components/cards/ActivitiesCard";
+import { ActivityBoard, bestPick } from "../components/outlook/ActivityBoard";
+import { WeekGlance } from "../components/outlook/WeekGlance";
 import { AirCard } from "../components/cards/AirCard";
 import { AuroraCard } from "../components/cards/AuroraCard";
 import { DryingCard } from "../components/cards/DryingCard";
@@ -19,10 +22,11 @@ import { SapCard } from "../components/cards/SapCard";
 import { TidesCard } from "../components/cards/TidesCard";
 
 /**
- * The Outlook route, grouped the way the mobile ui/outlook/OutlookScreen.kt groups its cards —
- * Outdoors / Water / Home / Seasonal, each rendered only when it has one — spread across a
- * desktop grid instead of a phone column. Water and pollen hide when the endpoints have no data
- * or no key (docs: /api/pollen answers available:false without SAMW_POLLEN_KEY).
+ * The Outlook dashboard, not a card list: a full-width "at a glance" strip of stat tiles up top,
+ * then the week's activity heat matrix as the hero, and the rest laid across a 12-column grid by
+ * weight (Outdoors / Water / Home / Seasonal bands, the mobile OutlookScreen.kt groups). Water,
+ * pollen and friends still hide when their endpoints have no data or key (docs: /api/pollen
+ * answers available:false without SAMW_POLLEN_KEY). All computation stays in lib/.
  */
 export function Outlook() {
   const units = useSettings((s) => s.units);
@@ -49,62 +53,74 @@ export function Outlook() {
   const waterTemp = nearbyWaterTempC(rivers, tides);
   const rising = nearestGage(rivers) != null && gageRising(nearestGage(rivers)!);
 
-  const outdoors: ReactNode[] = [];
-  if (forecast && latitude != null) {
-    outdoors.push(
-      <ActivitiesCard
-        key="activities"
-        daily={forecast.daily}
-        hourly={forecast.hourly}
-        history={history}
-        rivers={rivers}
-        tides={tides}
-        alerts={alerts}
-        f={f}
-        timeZone={zone}
-      />,
+  // One scoring pass feeds the matrix, the glance tiles and the best-pick line.
+  const ctx = useMemo(() => activityContext(history, waterTemp, rising, alerts), [history, waterTemp, rising, alerts]);
+  const days = useMemo(
+    () => (forecast ? scoreActivities(forecast.daily, forecast.hourly, ctx, f, zone, 7) : []),
+    [forecast, ctx, f, zone],
+  );
+  const best = useMemo(() => bestPick(days, forecast?.hourly ?? [], zone), [days, forecast, zone]);
+
+  const outdoorCards: ReactNode[] = [];
+  if (forecast && days.length > 0) {
+    outdoorCards.push(
+      <div key="activities" className="col-8"><ActivityBoard days={days} hourly={forecast.hourly} timeZone={zone} /></div>,
     );
   }
-  if (today) outdoors.push(<SunArc key="sun" sunrise={today.sunrise} sunset={today.sunset} nowMinutes={nowMin} />);
-  if (aurora) outdoors.push(<AuroraCard key="aurora" bands={aurora.bands} zone={zone} latitude={latitude} />);
+  if (today || aurora) {
+    outdoorCards.push(
+      <div key="side" className="col-4 outlook-side" aria-label="Sky">
+        {today && <SunArc sunrise={today.sunrise} sunset={today.sunset} nowMinutes={nowMin} />}
+        {aurora && <AuroraCard bands={aurora.bands} zone={zone} latitude={latitude} />}
+      </div>,
+    );
+  }
 
   const water: ReactNode[] = [];
-  if (rivers && rivers.gages.length > 0) water.push(<RiversCard key="rivers" rivers={rivers} f={f} timeZone={zone} />);
-  if (tides?.station) water.push(<TidesCard key="tides" tides={tides} f={f} timeZone={zone} />);
+  if (rivers && rivers.gages.length > 0) water.push(<div key="rivers" className="col-6"><RiversCard rivers={rivers} f={f} timeZone={zone} /></div>);
+  if (tides?.station) water.push(<div key="tides" className="col-6"><TidesCard tides={tides} f={f} timeZone={zone} /></div>);
 
   const homeGroup: ReactNode[] = [];
-  if (air) homeGroup.push(<AirCard key="air" air={air} />);
-  if (pollen?.available) homeGroup.push(<PollenCard key="pollen" pollen={pollen} />);
+  const gardenShown = !!(forecast && gardenVisible(zone));
+  if (air) homeGroup.push(<div key="air" className={pollen?.available ? "col-8" : "col-12"}><AirCard air={air} /></div>);
+  if (pollen?.available) homeGroup.push(<div key="pollen" className="col-4"><PollenCard pollen={pollen} /></div>);
   if (forecast && forecast.hourly.length > 0) {
-    homeGroup.push(<DryingCard key="drying" hourly={forecast.hourly} daily={forecast.daily} timeZone={zone} />);
-  }
-  if (forecast && gardenVisible(zone)) {
-    homeGroup.push(<GardenCard key="garden" daily={forecast.daily} history={history} f={f} timeZone={zone} />);
-  }
-
-  const seasonal: ReactNode[] = [];
-  if (forecast && latitude != null) {
-    seasonal.push(<FoliageCard key="foliage" daily={forecast.daily} history={history} latitude={latitude} timeZone={zone} />);
-    seasonal.push(
-      <SapCard
-        key="sap"
-        daily={forecast.daily}
-        hourly={forecast.hourly}
-        history={history}
-        f={f}
-        latitude={latitude}
-        timeZone={zone}
-      />,
+    homeGroup.push(
+      <div key="drying" className={gardenShown ? "col-6" : "col-12"}>
+        <DryingCard hourly={forecast.hourly} daily={forecast.daily} timeZone={zone} />
+      </div>,
     );
   }
+  if (gardenShown && forecast) {
+    homeGroup.push(<div key="garden" className="col-6"><GardenCard daily={forecast.daily} history={history} f={f} timeZone={zone} /></div>);
+  }
 
-  const groups: [string, ReactNode[]][] = [
-    ["Outdoors", outdoors],
+  // Both seasonal cards gate themselves on the calendar; the surviving one takes the whole row.
+  const seasonalShown = !!(forecast && latitude != null);
+  const sapShown = !!(seasonalShown && forecast && sapInSeason(todayDateInZone(zone), latitude!));
+  const seasonal: ReactNode[] = [];
+  if (seasonalShown && forecast) {
+    seasonal.push(
+      <div key="foliage" className={sapShown ? "col-6" : "col-12"}>
+        <FoliageCard daily={forecast.daily} history={history} latitude={latitude!} timeZone={zone} />
+      </div>,
+    );
+    if (sapShown) {
+      seasonal.push(
+        <div key="sap" className="col-6">
+          <SapCard daily={forecast.daily} hourly={forecast.hourly} history={history} f={f} latitude={latitude!} timeZone={zone} />
+        </div>,
+      );
+    }
+  }
+
+  const bands: [string, ReactNode[]][] = [
+    ["Outdoors", outdoorCards],
     ["Water", water],
     ["Home", homeGroup],
     ["Seasonal", seasonal],
   ];
-  const anything = groups.some(([, cards]) => cards.length > 0);
+  const anything = bands.some(([, cards]) => cards.length > 0);
 
   if (!home) return <Notice tone="info">Add a place first (⌘K) — the outlook is built from its forecast.</Notice>;
 
@@ -126,11 +142,12 @@ export function Outlook() {
           <Link to="/settings" className="text-button">Settings</Link>
         </section>
       )}
-      {groups.map(([title, cards]) =>
+      {anything && <WeekGlance days={days} daily={forecast?.daily ?? []} aurora={aurora} best={best} timeZone={zone} />}
+      {bands.map(([title, cards]) =>
         cards.length > 0 ? (
           <section key={title} className="outlook-group" aria-label={title}>
-            <h2 className="group-label">{title}</h2>
-            <div className="group-cards">{cards}</div>
+            <h2 className="band-label">{title}</h2>
+            <div className="outlook-band">{cards}</div>
           </section>
         ) : null,
       )}

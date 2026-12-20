@@ -5,6 +5,20 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-20
+
+### Added
+- **A basemap under the radar**: USGS The National Map tiles (the Linux app's own source) show towns, rivers and terrain beneath the reflectivity, dimmed to slate at night so the storms pop — with its attribution.
+- **Theme colors from the family**: Aurora (default), Violet, Ocean and Ember, exactly as in the Music and Health web apps, plus the app's own blue as "Brand" — Settings › Theme color, applied live to accents, chips, charts and the top glow, in light and dark.
+- Outlook, redesigned as a dashboard: a highlights strip (best conditions, roughest day, sun window, aurora peak), a seven-day × activity **heat matrix** with today's rings and one best-pick line, a drawn **tide curve** with the next event marked, an AQI ramp with today's marker, a 7-day drying band, big-figure river flows with trend chips — no more walls of repeated text.
+
+### Changed
+- Today's polish: a 36-hour temperature curve above the hourly table, zebra rows, iconized glance chips that scroll to their card, low/high labels inside the 7-day bars, Day | Night columns in the expander, consistent rail cards.
+
+### Fixed
+- Intermittent "Refresh failed · retry" on a slow forecast service: a lagging side source (air, rivers, tides…) no longer fails the page — its card keeps its last data with a quiet "old data" note, an amber pill says services are slow, and retrying is automatic. On the server, upstream hiccups now answer from cache (up to 24 h) instead of erroring, and the upstream timeout matches the app's (10 s).
+- Outlook's activity tips could show a twice-converted temperature ("feels like 145 °F"); the units flow is corrected.
+
 ## [2.6.1] - 2026-12-19
 
 ### Fixed

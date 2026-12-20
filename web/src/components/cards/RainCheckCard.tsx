@@ -3,6 +3,7 @@ import type { Formatter } from "../../lib/units";
 import { rainCheck, verdict } from "../../lib/raincheck";
 import { dayName } from "../../lib/time";
 import { WeatherCard } from "../WeatherCard";
+import { StaleNote } from "../ui";
 
 /**
  * "Did it rain?" — the mobile ui/home/RainCheckSection.kt card. The web can't pair yesterday
@@ -21,7 +22,7 @@ export function RainCheckCard({ history, daily, f, timeZone }: {
   if (!report || !report.fresh || !report.today) return null;
   const { today, dots } = report;
   return (
-    <WeatherCard title="Did it rain?">
+    <WeatherCard title="Did it rain?" action={<StaleNote slice="history" />}>
       <p className="rain-verdict">{todayText(today.chance, today.observedMm, today.rained, f)}</p>
       {dots.length >= 3 && (
         <>

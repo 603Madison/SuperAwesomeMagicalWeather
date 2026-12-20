@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Menu, Moon, RefreshCw, Sun, TriangleAlert } from "lucide-react";
-import { useIsDark, useSettings, useWeather } from "../lib/state";
+import { CloudOff, Menu, Moon, RefreshCw, Sun, TriangleAlert } from "lucide-react";
+import { useDegraded, useIsDark, useSettings, useWeather } from "../lib/state";
 import { ago } from "../lib/time";
 
 /**
@@ -17,6 +17,7 @@ export function TopBar({ onToggleRail }: { onToggleRail: () => void }) {
   const placeInfo = useWeather((s) => s.place);
   const loading = useWeather((s) => s.loading);
   const error = useWeather((s) => s.error);
+  const degraded = useDegraded();
   const refresh = useWeather((s) => s.refresh);
   const fetchedAt = useWeather((s) => s.fetchedAt);
   const alertCount = useWeather((s) => s.alerts.length);
@@ -51,6 +52,13 @@ export function TopBar({ onToggleRail }: { onToggleRail: () => void }) {
             {zone && <span>{clockLabel}</span>}
             {fetchedAt != null && (
               <span className={error ? "error-text" : undefined}>{error ? "Refresh failed · " : ""}Updated {ago(fetchedAt)}</span>
+            )}
+            {/* A hiccup in any single endpoint is a whisper, not an alarm: amber, polite, gone on
+                the next good pass (the silent retry runs whether or not anyone watches). */}
+            {degraded && (
+              <span className="slow-pill" role="status" aria-live="polite">
+                <CloudOff size={13} aria-hidden="true" /> Some services are slow · retrying automatically
+              </span>
             )}
           </p>
         )}

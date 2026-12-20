@@ -22,7 +22,7 @@ data class ServerConfig(
     /** Google Pollen key: the pollen card; without it /api/pollen answers available:false. */
     val pollenKey: String? = null,
     /** Per-upstream-call timeout; weather.gov sometimes sits on a request for minutes. */
-    val upstreamTimeoutMs: Long = 8_000,
+    val upstreamTimeoutMs: Long = 10_000,
 ) {
     companion object {
         fun fromEnvironment(env: Map<String, String> = System.getenv()): ServerConfig = ServerConfig(
@@ -34,7 +34,7 @@ data class ServerConfig(
             owmKey = env["SAMW_OWM_KEY"]?.trim()?.takeIf { it.isNotBlank() },
             airNowKey = env["SAMW_AIRNOW_KEY"]?.trim()?.takeIf { it.isNotBlank() },
             pollenKey = env["SAMW_POLLEN_KEY"]?.trim()?.takeIf { it.isNotBlank() },
-            upstreamTimeoutMs = env["SAMW_UPSTREAM_TIMEOUT_MS"]?.toLongOrNull()?.coerceIn(1_000, 60_000) ?: 8_000,
+            upstreamTimeoutMs = env["SAMW_UPSTREAM_TIMEOUT_MS"]?.toLongOrNull()?.coerceIn(1_000, 60_000) ?: 10_000,
         )
     }
 }

@@ -46,6 +46,7 @@ class RoutingSmokeTest {
         val csp = health.headers["Content-Security-Policy"].orEmpty()
         assertTrue("default-src 'self'" in csp)
         assertTrue("https://mesonet.agron.iastate.edu" in csp)
+        assertTrue("https://basemap.nationalmap.gov" in csp)
         assertTrue("frame-ancestors 'self'" in csp)
         assertEquals("nosniff", health.headers["X-Content-Type-Options"])
     }

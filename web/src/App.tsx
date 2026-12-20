@@ -16,9 +16,6 @@ import { Alerts } from "./pages/Alerts";
 import { Places } from "./pages/Places";
 import { Settings } from "./pages/Settings";
 
-/** Mobile parity: the shared/.../data/WeatherService.kt full refresh runs every 10 minutes. */
-const REFRESH_MS = 10 * 60 * 1000;
-
 /** The four tabs; 1–4 are the app-wide keyboard shortcuts (also listed in Settings). */
 const TABS = [
   { to: "/today", label: "Today", icon: Home },
@@ -61,7 +58,8 @@ function Root() {
   const f = useMemo(() => new Formatter(units), [units]);
 
   const boldText = useSettings((s) => s.boldText);
-  useEffect(() => applyPalette(dark, warning, boldText), [dark, warning, boldText]);
+  const themePalette = useSettings((s) => s.palette);
+  useEffect(() => applyPalette(dark, warning, boldText, themePalette), [dark, warning, boldText, themePalette]);
 
   // The full-screen sky: transparent scaffold over the condition gradient, like the mobile Backdrop.
   useEffect(() => {
@@ -121,8 +119,8 @@ function Root() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [home?.nickname, home?.lat, home?.lon]);
 
-  // Load on place change, then keep it fresh on the mobile's 10-minute cadence. If a switch
-  // lands mid-load, the effect re-runs when `loading` clears and fetches what's missing.
+  // Load on place change; from there the store keeps itself fresh (useWeather.scheduleNext —
+  // 10 minutes normally, a 60–90 s probe after any endpoint hiccup).
   const placeKey = home ? `${home.nickname}|${home.lat}|${home.lon}` : "";
   const loading = useWeather((s) => s.loading);
   useEffect(() => {
@@ -132,16 +130,6 @@ function Root() {
     void refresh(home.lat, home.lon);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [placeKey, loading]);
-
-  useEffect(() => {
-    if (!home) return;
-    const timer = window.setInterval(() => {
-      const p = activePlace(useSettings.getState());
-      if (p) void refresh(p.lat, p.lon);
-    }, REFRESH_MS);
-    return () => window.clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [placeKey]);
 
   // Rail mini temperatures are fetched lazily, once the main bundle of work settles.
   useEffect(() => {

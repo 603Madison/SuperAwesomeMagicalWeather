@@ -16,7 +16,9 @@ Design choices that differ from SuperAwesomeMagicalMusic/Health, deliberately:
 - **Server-side caching** mirrors the mobile refresh throttles
   (`shared/.../data/WeatherService.kt`): full forecast 10 min, current 10 min, alerts 5 min,
   nowcast 5 min, air 30 min, aurora 3 h, geocoding 1 day. Cache keyed by rounded lat/lon (4
-  decimals, like `GeoPoint.nwsKey()`).
+  decimals, like `GeoPoint.nwsKey()`). An upstream failure answers from cache while the value is
+  under 24 h old — the same "show the last good snapshot" rule the mobile repo follows — and a
+  never-cached key still surfaces the error.
 
 ## Conventions
 
@@ -200,11 +202,12 @@ second external tile host to the CSP; IEM tiles cover what the web radar needs.)
 | `SAMW_OWM_KEY` | unset | OpenWeatherMap key → fallback source outside NWS coverage (mobile parity) |
 | `SAMW_AIRNOW_KEY` | unset | AirNow API key → preferred air-quality source |
 | `SAMW_POLLEN_KEY` | unset | Google Pollen key → the Outlook pollen card (hidden without it) |
-| `SAMW_UPSTREAM_TIMEOUT_MS` | `8000` | Per-upstream-call timeout |
+| `SAMW_UPSTREAM_TIMEOUT_MS` | `10000` | Per-upstream-call timeout (mobile's OkHttp runs the same 10 s) |
 | `SAMW_JAVA_OPTS` | `-XX:MaxRAMPercentage=75 -XX:+UseSerialGC` | Container JVM flags |
 
 ## CSP
 
-`default-src 'self'; img-src 'self' data: https://mesonet.agron.iastate.edu; style-src 'self';
-font-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'self'` — the only
-external asset is the radar tile layer, mirroring the mobile app's radar-only external imagery.
+`default-src 'self'; img-src 'self' data: https://mesonet.agron.iastate.edu https://basemap.nationalmap.gov; style-src 'self';
+font-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'self'` — the only external
+assets are the radar layers: the IEM reflectivity tiles and the USGS National Map basemap under
+them (the desktop app's own basemap source).

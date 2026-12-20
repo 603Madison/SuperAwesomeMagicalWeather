@@ -100,8 +100,7 @@ export function Today({ onSearch }: { onSearch: () => void }) {
       <div className="today-main">
         {error && (
           <Notice tone="error" onRetry={retry}>
-            {error}
-            {current ? " Showing the last saved data." : " The forecast couldn't be refreshed."}
+            {error} Nothing loaded for {home?.nickname ?? "this place"} — the next retry is already scheduled.
           </Notice>
         )}
         {current ? (

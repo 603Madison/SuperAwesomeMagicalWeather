@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { TriangleAlert } from "lucide-react";
+import { ChevronRight, TriangleAlert } from "lucide-react";
 import type { WeatherAlertItem } from "../lib/types";
 import type { Formatter } from "../lib/units";
 import { alertCategory } from "../lib/api";
@@ -37,7 +37,11 @@ export function AlertBanner({ alerts, timeZone, place, f }: {
     <Link
       to="/alerts"
       className={`alert-banner ${solid ? "solid" : "tinted"}`}
-      style={solid ? { backgroundColor: color } : { backgroundColor: `${color}24` }}
+      style={{
+        backgroundColor: solid ? color : `${color}24`,
+        // Severity stripe along the left edge, the family's quiet danger idiom.
+        borderLeft: `5px solid ${solid ? "rgb(0 0 0 / 0.28)" : color}`,
+      }}
       aria-label={`${top.event}. ${spot ?? until ?? "Open for details"}`}
     >
       <TriangleAlert size={22} color={solid ? "#ffffff" : color} aria-hidden="true" />
@@ -48,6 +52,7 @@ export function AlertBanner({ alerts, timeZone, place, f }: {
           {[until, more].filter(Boolean).join(" · ") || "Open for details"}
         </span>
       </span>
+      <ChevronRight size={18} className="alert-chevron" aria-hidden="true" />
     </Link>
   );
 }

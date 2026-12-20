@@ -5,16 +5,17 @@ import type { ReactNode } from "react";
  * title inside the card, exactly like ui/components/WeatherCard.kt on mobile.
  */
 export function WeatherCard({
-  title, action, children, className = "", footer,
+  title, action, children, className = "", footer, id,
 }: {
   title?: string;
   action?: ReactNode;
   children: ReactNode;
   className?: string;
   footer?: ReactNode;
+  id?: string;
 }) {
   return (
-    <section className={`card ${className}`.trim()} aria-label={title}>
+    <section id={id} className={`card ${className}`.trim()} aria-label={title}>
       {title && (
         <header className="card-head">
           <h2>{title}</h2>

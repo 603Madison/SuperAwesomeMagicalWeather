@@ -2,6 +2,7 @@ import type { PollenDay, PollenResponse } from "../../lib/types";
 import { weekday } from "../../lib/time";
 import { pollenCategory, pollenColor } from "../../lib/theme";
 import { WeatherCard } from "../WeatherCard";
+import { StaleNote } from "../ui";
 
 /**
  * Pollen from /api/pollen: today's tree/grass/weed index bars and the five-day strip — the
@@ -17,7 +18,7 @@ export function PollenCard({ pollen }: { pollen: PollenResponse }) {
   const worst = Math.max(...bars.map((b) => b.index ?? 0));
   const worstBar = bars.find((b) => (b.index ?? 0) === worst);
   return (
-    <WeatherCard title="Pollen">
+    <WeatherCard title="Pollen" id="glance-pollen" action={<StaleNote slice="pollen" />}>
       <p style={{ color: pollenColor(worst), fontWeight: 600 }}>
         {pollenCategory(worst)} · {worstBar?.name.toLowerCase()} pollen
       </p>

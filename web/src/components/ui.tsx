@@ -1,5 +1,16 @@
 import type { ReactNode } from "react";
 import { RefreshCw } from "lucide-react";
+import { useAuxStale, type AuxSlice } from "../lib/state";
+
+/**
+ * The card header's "· old data" whisper: an auxiliary slice kept alive past an hour because its
+ * endpoint stayed down. Renders nothing while fresh (the top-bar pill and "Updated …" carry it).
+ */
+export function StaleNote({ slice }: { slice: AuxSlice }) {
+  const stale = useAuxStale(slice);
+  if (!stale) return null;
+  return <span className="stale-note" title="The service hasn't answered recently; these numbers may be behind.">· old data</span>;
+}
 
 /**
  * Inline notices — the desktop app never toasts over itself. Mirrors the mobile MessageCard

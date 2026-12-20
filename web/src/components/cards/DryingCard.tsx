@@ -45,11 +45,14 @@ export function DryingCard({ hourly, daily, timeZone }: {
         </p>
       )}
       {report.days.length > 1 && (
-        <div className="dry-strip">
-          {report.days.map((d) => (
-            <div key={d.date} className="dry-day" title={`${monthDay(d.date)}: ${d.blocker ?? d.score}`}>
-              <span className="muted">{smartDate(d.date)}</span>
-              <b style={{ color: dryColor(d.score) }}>{d.blocker === "freezing" ? "frz" : d.blocker === "rain" ? "rain" : d.score}</b>
+        <div className="dry-band" role="img" aria-label="Clothes drying index for the next week">
+          {report.days.slice(0, 7).map((d) => (
+            <div key={d.date} className="dry-cell" title={`${monthDay(d.date)}: ${d.blocker ?? `index ${d.score}`}`}>
+              <span
+                className={`dry-block ${best && d.date === best.start.slice(0, 10) ? "best" : ""}`}
+                style={{ background: d.blocker === "freezing" || d.blocker === "rain" ? "color-mix(in srgb, #D32F2F 55%, transparent)" : dryColor(d.score) }}
+              />
+              <span className="muted">{smartDate(d.date).slice(0, 3)}</span>
             </div>
           ))}
         </div>

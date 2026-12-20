@@ -115,10 +115,20 @@ class TtlCache(private val now: () -> Long = System::currentTimeMillis) {
 
     private val map = ConcurrentHashMap<String, Entry>()
 
-    /** Returns the cached value for [key], or loads it once and caches it for [ttlMillis]. */
+    /** Returns the cached value for [key], or loads it once and caches it for [ttlMillis].
+     *  If the load fails and a not-too-old expired value exists, that is served instead —
+     *  weather.gov's slowness or transient 5xx should not turn into a user-facing error when
+     *  we had good data minutes ago (the mobile app likewise keeps showing its last snapshot).
+     *  A never-cached key still surfaces the failure. Upstream 4xx answers are cacheable too:
+     *  NWS 404s on gridpoint/observation URLs are known to flicker. */
     suspend fun <T : Any> getOrLoad(key: String, ttlMillis: Long, load: suspend () -> T): T {
         peek<T>(key)?.let { return it }
-        val value = load()
+        val value = try {
+            load()
+        } catch (e: Exception) {
+            staleWithin<T>(key, STALE_MAX_MILLIS)?.let { return it }
+            throw e
+        }
         if (map.size > SWEEP_AT) sweep()
         map[key] = Entry(value, now() + ttlMillis)
         return value
@@ -128,10 +138,22 @@ class TtlCache(private val now: () -> Long = System::currentTimeMillis) {
         val entry = map[key] ?: return null
         if (entry.expiresAt <= now()) {
             // Lazy eviction: an expired entry costs a map hit, a background sweeper a thread.
-            map.remove(key, entry)
+            // The entry stays readable as stale until it drops out of the sweep below.
             return null
         }
         @Suppress("UNCHECKED_CAST")
+        return entry.value as T
+    }
+
+    /** Expired values no older than [maxAgeMillis] past expiry (measured from their expiry). */
+    @Suppress("UNCHECKED_CAST")
+    fun <T : Any> staleWithin(key: String, maxAgeMillis: Long): T? {
+        val entry = map[key] ?: return null
+        val agePastExpiry = now() - entry.expiresAt
+        if (agePastExpiry > maxAgeMillis) {
+            map.remove(key, entry) // fully retired: bounded, peek no longer evicts so this must
+            return null
+        }
         return entry.value as T
     }
 
@@ -150,5 +172,7 @@ class TtlCache(private val now: () -> Long = System::currentTimeMillis) {
 
     private companion object {
         const val SWEEP_AT = 20_000
+        /** How long past expiry an upstream failure may still be answered from the cache. */
+        const val STALE_MAX_MILLIS = 24L * 3_600_000
     }
 }
