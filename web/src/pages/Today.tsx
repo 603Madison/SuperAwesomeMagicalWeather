@@ -17,7 +17,7 @@ import { SourcesFooter } from "../components/SourcesFooter";
 import { Notice, Skeleton } from "../components/ui";
 import { AirCard } from "../components/cards/AirCard";
 import { AuroraCard } from "../components/cards/AuroraCard";
-import { StormTotalsCard } from "../components/cards/StormTotalsCard";
+import { StormCard2 } from "../components/cards/StormCard2";
 import { RainCheckCard } from "../components/cards/RainCheckCard";
 import { RiversCard } from "../components/cards/RiversCard";
 import { TidesCard } from "../components/cards/TidesCard";
@@ -25,7 +25,8 @@ import { PollenCard } from "../components/cards/PollenCard";
 
 /**
  * The Today workspace: hero across the main columns, hourly and 7-day beside it, and the glance
- * rail on the right — AQI/UV, sun, aurora, storm totals, did-it-rain, rivers, tides, pollen.
+ * rail on the right — AQI/UV, sun, aurora, storm watch (the v2 card when the trigger fires, the
+ * quiet totals otherwise), did-it-rain, rivers, tides, pollen.
  * At <1100px the rail falls into a card grid under the main column; <760px everything stacks.
  */
 export function Today({ onSearch }: { onSearch: () => void }) {
@@ -134,7 +135,10 @@ export function Today({ onSearch }: { onSearch: () => void }) {
       <aside className="today-rail" aria-label="At a glance">
         {air && <AirCard air={air} />}
         {day0 && <SunArc sunrise={day0.sunrise} sunset={day0.sunset} nowMinutes={nowMin} />}
-        {forecast && <StormTotalsCard hourly={forecast.hourly} daily={forecast.daily} f={f} timeZone={zone} />}
+        {forecast && (
+          <StormCard2 hourly={forecast.hourly} daily={forecast.daily} alerts={alerts} history={history}
+            f={f} timeZone={zone} />
+        )}
         <RainCheckCard history={history} daily={forecast?.daily ?? []} f={f} timeZone={zone} />
         {aurora && forecast && (
           <AuroraCard bands={aurora.bands} zone={zone} latitude={home?.lat ?? null} longitude={home?.lon ?? null}

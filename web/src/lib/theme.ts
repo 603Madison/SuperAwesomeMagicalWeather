@@ -1,4 +1,6 @@
 import type { Condition, WeatherAlertItem } from "./types";
+import type { ClosureBand } from "./closures";
+import type { DriveLevel } from "./drive";
 import { alertCategory } from "./api";
 
 export type ThemeMode = "system" | "light" | "dark";
@@ -159,6 +161,35 @@ export function pollenCategory(index: number | null | undefined): string {
   if (i === 4) return "High";
   return "Very high";
 }
+
+/**
+ * Storm-v2 (issue #26) ladders, the app's hazard colors (Models.kt OutageLevel palette):
+ * closure bands POSSIBLE #E0A800, LIKELY #EF6C00, SHUT #D32F2F; the drive ladder mirrors the
+ * phone's StormCard2.driveColor exactly — #4CAF7A→#D32F2F with the issue's slush blue on CAUTION
+ * (bad, but not a warning color).
+ */
+export const CLOSURE_BAND_COLORS: Record<ClosureBand, string> = {
+  NONE: "#8A8F98", POSSIBLE: "#E0A800", LIKELY: "#EF6C00", SHUT: "#D32F2F",
+};
+
+export const DRIVE_COLORS: Record<DriveLevel, string> = {
+  GOOD: "#4CAF7A", WATCH: "#E0A800", CAUTION: "#64B5F6", POOR: "#EF6C00", STAY_HOME: "#D32F2F",
+};
+
+/**
+ * The storm intensity strip's hazard palette (issue #26): ui/.../WeatherIcon.kt is the single
+ * source of truth — Flake #BFE0FF (snow), Drop #4A9BEF (rain), Mist #AAB6C6 (ice/glaze; the icon
+ * also draws its WIND lines in Mist), Bolt #FFB020 (thunder) — so the bars match the icons they
+ * sit next to (the phone's StormCard2.kt keeps the same three StormBar hexes). The wind ticks
+ * ride one line color: onSurfaceVariant, #A9B4C6 dark / #4B5565 light, carried as the token.
+ */
+export const STORM_ICON_COLORS = {
+  snow: "#BFE0FF",
+  rain: "#4A9BEF",
+  ice: "#AAB6C6",
+  wind: "var(--on-surface-variant)",
+  thunder: "#FFB020",
+} as const;
 
 /** SeasonalSections.kt dryColor: the laundry drying index levels. */
 export const CAUTION_ORANGE = "#EF7D1A";

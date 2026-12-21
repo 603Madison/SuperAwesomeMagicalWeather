@@ -1,6 +1,15 @@
 import { useMemo } from "react";
 import type { DayPeriod, HistoryResponse, HourPeriod, WeatherAlertItem } from "../../lib/types";
 import { dayHazards, OUTAGE_COLORS, OUTAGE_LABELS, levelRank } from "../../lib/hazards";
+import { storm2Day, type Storm2Day } from "../../lib/storm";
+import { closureVisible, type ClosureRisk } from "../../lib/closures";
+import { DRIVE_LABELS, driveRank, type DriveWindow } from "../../lib/drive";
+import {
+  CLOSURE_SCHOOL_TITLE, CLOSURE_STORES_TITLE, closureWhy, driveWindow, driveWhy,
+  schoolBand, storesBand,
+} from "../../lib/stormtext";
+import { CLOSURE_BAND_COLORS, DRIVE_COLORS } from "../../lib/theme";
+import type { Formatter } from "../../lib/units";
 import { weekday } from "../../lib/time";
 import { WeatherCard } from "../WeatherCard";
 
@@ -8,13 +17,18 @@ import { WeatherCard } from "../WeatherCard";
  * The Outlook Home band's "Week ahead" card: seven day-columns with the ported outage score as
  * a bar (level color, height by score — mobile shows the same rating as a colored bolt on the
  * day rows) plus one icon per other active tracker: a drop for frozen-pipe risk, a flake for
- * morning frost/black ice. Nothing to flag across the whole week → no card (the rail's habit).
+ * morning frost/black ice. Storm-v2 (issue #26) widens the strip with three compact band rows —
+ * School, Stores, Drive — mirroring the outage column idiom (height = score / level, color = the
+ * lib/theme ladders); hover any cell for the closureFactor/driveReason why-lines. Nothing to
+ * flag across the whole week → no card (the rail's habit).
  */
-export function WeekAhead({ daily, hourly, alerts, history, timeZone }: {
+export function WeekAhead({ daily, hourly, alerts, history, f, timeZone }: {
   daily: DayPeriod[];
   hourly: HourPeriod[];
   alerts: WeatherAlertItem[];
   history: HistoryResponse | null;
+  /** The page's unit formatter: band tooltips read their why-lines in the user's units. */
+  f: Formatter;
   timeZone: string | null;
 }) {
   const days = daily.slice(0, 7);
@@ -22,8 +36,17 @@ export function WeekAhead({ daily, hourly, alerts, history, timeZone }: {
     () => days.map((d) => dayHazards(d, daily, hourly, alerts, history, timeZone)),
     [days, daily, hourly, alerts, history, timeZone],
   );
+  const storms = useMemo(
+    () => days.map((d) => storm2Day(d, daily, hourly, alerts, history, timeZone)),
+    [days, daily, hourly, alerts, history, timeZone],
+  );
   const anyRisk = hazards.some((h) => h.outage.hasRisk || h.pipes != null || h.ice != null);
-  if (days.length === 0 || !anyRisk) return null;
+  const anyStorm = storms.some((s) => storm2Notable(s));
+  if (days.length === 0 || (!anyRisk && !anyStorm)) return null;
+  const schoolCells = storms.map((s, i) => bandCell(s.school, "SCHOOL", weekday(days[i].date), f));
+  const storesCells = storms.map((s, i) => bandCell(s.stores, "STORES", weekday(days[i].date), f));
+  const driveCells = storms.map((s, i) => driveCell(s, weekday(days[i].date), f));
+  const anyClosure = schoolCells.some((c) => c.color != null) || storesCells.some((c) => c.color != null);
 
   return (
     <WeatherCard title="Week ahead" className="week-ahead-card">
@@ -60,11 +83,84 @@ export function WeekAhead({ daily, hourly, alerts, history, timeZone }: {
           );
         })}
       </div>
+      {anyStorm && (
+        <div className="wa-rows">
+          {anyClosure && <WaBandRow label={CLOSURE_SCHOOL_TITLE} cells={schoolCells} />}
+          {anyClosure && <WaBandRow label={CLOSURE_STORES_TITLE} cells={storesCells} />}
+          {driveCells.some((c) => c.color != null) && <WaBandRow label="Drive" cells={driveCells} />}
+        </div>
+      )}
       <p className="fineprint muted">
         Bar: power-outage risk (height = score, color = level) · drop: frozen pipes · flake: morning
-        frost or black ice. Open any day under “7 days” for the prep steps.
+        frost or black ice. Band rows: closure scores for the morning commute (height = score, hover
+        for why) and the drive row marking mornings the roads reach “allow time” or worse. Open any
+        day under “7 days” for the prep steps.
       </p>
     </WeatherCard>
+  );
+}
+
+/** Anything the storm-v2 models have to say about this day at all? (StormV2.mornings' gate.) */
+function storm2Notable(s: Storm2Day): boolean {
+  return closureVisible(s.school) || closureVisible(s.stores) ||
+    s.drive.some((w) => w.name === "MORNING" && driveRank[w.level] >= driveRank.CAUTION);
+}
+
+interface BandCell {
+  color: string | null;
+  /** Bar fill, 6–100 (%). */
+  height: number;
+  title: string;
+}
+
+/** One closure-tier cell: quiet unless the tier is visible; bar height = the score. */
+function bandCell(risk: ClosureRisk, tier: "SCHOOL" | "STORES", day: string, f: Formatter): BandCell {
+  if (!closureVisible(risk)) return { color: null, height: 0, title: `${day}: ${tier === "SCHOOL" ? CLOSURE_SCHOOL_TITLE : CLOSURE_STORES_TITLE}: ${tier === "SCHOOL" ? schoolBand(risk.band) : storesBand(risk.band)}` };
+  const words = tier === "SCHOOL" ? schoolBand(risk.band) : storesBand(risk.band);
+  const why = closureWhy(risk, f);
+  return {
+    color: CLOSURE_BAND_COLORS[risk.band],
+    height: Math.max(risk.score, 12),
+    title: `${day}: ${tier === "SCHOOL" ? CLOSURE_SCHOOL_TITLE : CLOSURE_STORES_TITLE} ${words} (${risk.score})${why.length ? ` — ${why.join("; ")}` : ""}`,
+  };
+}
+
+/**
+ * One drive cell — the phone's StormV2.mornings rule per column: the MORNING window, notable only
+ * once roads reach CAUTION. (The storm card's chips speak for a single morning picked by
+ * stormMorningFor — first storm day after today, else the storm's day — same rule as the phone's
+ * StormV2.view; this strip shows every day's morning instead, which is what a week view is for.)
+ */
+function driveCell(s: Storm2Day, day: string, f: Formatter): BandCell {
+  const w = s.drive.find((x) => x.name === "MORNING" && driveRank[x.level] >= driveRank.CAUTION);
+  if (!w) return { color: null, height: 0, title: `${day}: roads looking fine` };
+  return {
+    color: DRIVE_COLORS[w.level],
+    height: ((driveRank[w.level] + 1) / 5) * 100,
+    title: driveTitle(day, w, f),
+  };
+}
+
+/** The week's worst-drive title line; also used by the storm card's Week-ahead jump later. */
+function driveTitle(day: string, w: DriveWindow, f: Formatter): string {
+  const why = driveWhy(w, f);
+  return `${day}: ${driveWindow(w.name)}: ${DRIVE_LABELS[w.level]}${why.length ? ` — ${why.join("; ")}` : ""}`;
+}
+
+function WaBandRow({ label, cells }: { label: string; cells: BandCell[] }) {
+  return (
+    <div className="wa-row">
+      <span className="wa-row-label">{label}</span>
+      <div className="wa-row-cells">
+        {cells.map((c, i) => (
+          <span key={i} className="wa-band" title={c.title}>
+            {c.color
+              ? <i className="wa-band-bar" style={{ height: `${c.height}%`, background: c.color }} />
+              : <i className="wa-band-quiet">·</i>}
+          </span>
+        ))}
+      </div>
+    </div>
   );
 }
 

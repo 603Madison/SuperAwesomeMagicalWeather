@@ -9,6 +9,8 @@ import {
 } from "../lib/hazards";
 import { WeatherCard } from "./WeatherCard";
 import { WeatherIcon } from "./WeatherIcon";
+import { storm2Day } from "../lib/storm";
+import { Storm2Panels } from "./cards/StormCard2";
 
 /**
  * Seven days, one row each: name, icon, pop, and a bar showing the day's range on the week's
@@ -32,6 +34,12 @@ export function DailyCard({ daily, hourly, alerts, history, heating, f, timeZone
   const heat = useMemo(() => heatById(heating), [heating]);
   const hazards = useMemo(
     () => new Map(daily.map((d) => [d.date, dayHazards(d, daily, hourly, alerts, history, timeZone)])),
+    [daily, hourly, alerts, history, timeZone],
+  );
+  // Storm-v2 (issue #26) closure + drive panels for the expansion, same slice discipline as
+  // dayHazards (client-side over already-fetched slices, one pass per render).
+  const storms = useMemo(
+    () => new Map(daily.map((d) => [d.date, storm2Day(d, daily, hourly, alerts, history, timeZone)])),
     [daily, hourly, alerts, history, timeZone],
   );
   if (daily.length === 0) return null;
@@ -58,6 +66,7 @@ export function DailyCard({ daily, hourly, alerts, history, heating, f, timeZone
         const width = Math.max(((d.highC ?? weekHigh) - (d.lowC ?? weekLow)) / span * 100, 3);
         const isOpen = open === d.date;
         const hz = hazards.get(d.date) ?? null;
+        const st = storms.get(d.date) ?? null;
         return (
           <div key={d.date} className="daily-row">
             <button
@@ -116,6 +125,7 @@ export function DailyCard({ daily, hourly, alerts, history, heating, f, timeZone
                   {d.sunrise && d.sunset && <Detail label="Sun" value={`↑ ${clock(d.sunrise)} ↓ ${clock(d.sunset)}`} />}
                 </div>
                 {hz && <HazardBlock hz={hz} heat={heat} f={f} />}
+                {st && <Storm2Panels bundle={st} f={f} />}
                 {timeZone && <p className="fineprint muted">Times in {timeZone}.</p>}
               </div>
             )}

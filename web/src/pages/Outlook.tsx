@@ -22,6 +22,8 @@ import { PollenCard } from "../components/cards/PollenCard";
 import { RiversCard } from "../components/cards/RiversCard";
 import { SapCard } from "../components/cards/SapCard";
 import { TidesCard } from "../components/cards/TidesCard";
+import { StormCard2 } from "../components/cards/StormCard2";
+import { stormWatch } from "../lib/storm";
 
 /**
  * The Outlook dashboard, not a card list: a full-width "at a glance" strip of stat tiles up top,
@@ -91,11 +93,23 @@ export function Outlook() {
   if (tides?.station) water.push(<div key="tides" className="col-6"><TidesCard tides={tides} f={f} timeZone={zone} /></div>);
 
   const homeGroup: ReactNode[] = [];
-  // The Home band opens with the week's hazard columns (the mobile day-row marks, widened out).
+  // A hot storm trigger (lib/storm.ts) puts the full v2 card atop the Home band; quiet days stay
+  // with the Week-ahead strip below (fallback=false: no duplicate totals card on this page).
+  const stormOn = !!(forecast && stormWatch(forecast.hourly, zone).triggered);
+  if (forecast && stormOn) {
+    homeGroup.push(
+      <div key="storm2" className="col-12">
+        <StormCard2 hourly={forecast.hourly} daily={forecast.daily} alerts={alerts} history={history}
+          f={f} timeZone={zone} fallback={false} />
+      </div>,
+    );
+  }
+  // The week's hazard columns (the mobile day-row marks, widened out), now with the closure and
+  // drive bands underneath the outage bars.
   if (forecast) {
     homeGroup.push(
       <div key="week-ahead" className="col-12">
-        <WeekAhead daily={forecast.daily} hourly={forecast.hourly} alerts={alerts} history={history} timeZone={zone} />
+        <WeekAhead daily={forecast.daily} hourly={forecast.hourly} alerts={alerts} history={history} f={f} timeZone={zone} />
       </div>,
     );
   }
