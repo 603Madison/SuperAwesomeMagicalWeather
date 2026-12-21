@@ -230,6 +230,8 @@ internal fun DailySection(
     heatTypes: List<HeatType> = emptyList(),
     showPipes: Boolean = false,
     showIce: Boolean = false,
+    /** Storm-v2 morning closure/road rows for the expander, keyed by day (issue #26). */
+    mornings: Map<LocalDate, MorningV2> = emptyMap(),
     /** A small line under the days, e.g. how the forecast has done lately. */
     footer: String? = null,
 ) {
@@ -319,6 +321,7 @@ internal fun DailySection(
                             Spacer(Modifier.height(8.dp))
                             PipePanel(it, f, heatTypes)
                         }
+                        MorningV2Rows(mornings[day.date])
                     }
                 }
                 if (index < days.lastIndex) {

@@ -230,6 +230,14 @@ private fun HomeContent(
             app.northvane.core.outlook.StormTotals.find(it.hourly, it.daily, it.alerts, kotlin.time.Clock.System.now(), zone)
         }
     }
+    // Issue #26: when the hourly numbers say a storm is coming, the totals card upgrades to the
+    // storm cockpit; the 7-day expander shows the same mornings' closures and roads.
+    val stormV2 = remember(snapshot, storm, zone, state.settings.outageRiskEnabled) {
+        if (storm != null) snapshot?.let { StormV2.view(it.hourly, it.daily, storm, zone, kotlin.time.Clock.System.now(), state.settings.outageRiskEnabled) } else null
+    }
+    val mornings = remember(snapshot, zone, state.settings.stormEnabled) {
+        if (state.settings.stormEnabled) snapshot?.let { StormV2.mornings(it.daily, it.hourly, zone) }.orEmpty() else emptyMap()
+    }
     val time = remember(zone) { TimeFormat(zone, is24) }
     var openGlance by rememberSaveable { mutableStateOf<Glance?>(null) }
     val snackbar = remember { SnackbarHostState() }
@@ -423,7 +431,7 @@ private fun HomeContent(
                         // The movable cards, in the user's order.
                         val cards = linkedMapOf<TodayCard, @Composable () -> Unit>()
                         if (settings.stormEnabled && storm != null && (state.shows(Section.HOURLY_FORECAST) || state.shows(Section.DAILY_FORECAST))) {
-                            cards[TodayCard.STORM] = { StormSection(storm, formatter, time) }
+                            cards[TodayCard.STORM] = { if (stormV2 != null) StormCard2(storm, stormV2, formatter, time) else StormSection(storm, formatter, time) }
                         }
                         val smoke = snapshot.smoke
                         if (settings.smokeEnabled && smoke != null && state.shows(Section.SMOKE) &&
@@ -441,6 +449,7 @@ private fun HomeContent(
                                 DailySection(
                                     snapshot.daily, formatter, time,
                                     showOutage = settings.outageRiskEnabled,
+                                    mornings = mornings,
                                     heatTypes = if (settings.heatingEnabled) settings.heatSources.map { it.type }.distinct() else emptyList(),
                                     showPipes = settings.pipeRiskEnabled,
                                     showIce = settings.morningIceEnabled,

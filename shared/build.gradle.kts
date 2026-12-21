@@ -48,6 +48,13 @@ kotlin {
             implementation(libs.cmp.navigation.compose)
             api(libs.datastore.preferences.core)
         }
+        // Storm-card logic is unit tested on a plain JVM, like core (issue #26).
+        val desktopTest by getting {
+            dependencies {
+                implementation(libs.kotlin.test.junit)
+                implementation(libs.junit)
+            }
+        }
         val desktopMain by getting {
             dependencies {
                 implementation(compose.desktop.common)
