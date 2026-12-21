@@ -1,0 +1,82 @@
+package app.northvane.core.outlook
+
+/**
+ * The wording for the storm-v2 surfaces (issue #26), kept in the shared core so the phone and
+ * the web port read the SAME strings; web/src/lib/stormtext.ts mirrors this object line for line
+ * and web/test/storm-v2.test.mjs asserts the mirror. Numbers are formatted by each platform's
+ * unit formatter and substituted into these templates.
+ */
+object StormV2Text {
+
+    /** Row titles for the two closure tiers. */
+    const val CLOSURE_SCHOOL_TITLE = "School & work"
+    const val CLOSURE_STORES_TITLE = "Stores & deliveries"
+
+    /** Tier A: schools, government, offices. */
+    fun schoolBand(band: ClosureBand) = when (band) {
+        ClosureBand.NONE -> "Open"
+        ClosureBand.POSSIBLE -> "Delays possible"
+        ClosureBand.LIKELY -> "Likely delay or early release"
+        ClosureBand.SHUT -> "Closures likely"
+    }
+
+    /** Tier B: grocery, big-box, fast food. */
+    fun storesBand(band: ClosureBand) = when (band) {
+        ClosureBand.NONE -> "Open as usual"
+        ClosureBand.POSSIBLE -> "Some reduced hours"
+        ClosureBand.LIKELY -> "Reduced hours likely, some closed"
+        ClosureBand.SHUT -> "Many closed"
+    }
+
+    /** Why a closure tier scored the way it did; one short line per factor kind. */
+    fun closureFactor(kind: ClosureFactor.Kind) = when (kind) {
+        ClosureFactor.Kind.SNOW_BY_COMMUTE -> "snow on the roads by the morning commute"
+        ClosureFactor.Kind.SNOW_IN_COMMUTE -> "snow falling during the commute"
+        ClosureFactor.Kind.BLACK_ICE -> "black ice likely on untreated roads"
+        ClosureFactor.Kind.ICE -> "ice glazing the roads"
+        ClosureFactor.Kind.COMMUTE_TEMP -> "commute temperature softening the event"
+        ClosureFactor.Kind.OVERNIGHT_PEAK -> "storm peaking while the plow queue builds"
+        ClosureFactor.Kind.EARLY_END -> "storm finishing before dawn gives roads a head start"
+        ClosureFactor.Kind.WIND -> "wind slowing or cutting bus runs"
+        ClosureFactor.Kind.STORES_SNOW -> "deep snow blocking lots and deliveries"
+        ClosureFactor.Kind.BACK_TO_BACK -> "back-to-back storm days: lots never fully cleared"
+        ClosureFactor.Kind.OUTAGE -> "a likely power outage keeps staff and registers home"
+    }
+
+    /** Drive-ability window names for the roll-up pills. */
+    fun driveWindow(n: DriveWindow.Name) = when (n) {
+        DriveWindow.Name.MORNING -> "Morning drive"
+        DriveWindow.Name.EVENING -> "Evening drive"
+        DriveWindow.Name.TONIGHT -> "Tonight"
+    }
+
+    /** One line under the drive strip, from the worst window. */
+    fun driveVerdict(level: DriveLevel) = when (level) {
+        DriveLevel.GOOD -> "Roads looking fine"
+        DriveLevel.WATCH -> "Slippery stretches: leave more distance"
+        DriveLevel.CAUTION -> "Plowable but slow: allow extra time"
+        DriveLevel.POOR -> "Poor roads: avoid driving if you can"
+        DriveLevel.STAY_HOME -> "Stay home if you can"
+    }
+
+    fun driveReason(kind: DriveReason.Kind) = when (kind) {
+        DriveReason.Kind.ICE_ON_ROAD -> "ice glazing the road"
+        DriveReason.Kind.SNOW_COVERED -> "snow-covered roads"
+        DriveReason.Kind.SNOW_FALLING -> "snow falling faster than plows clear"
+        DriveReason.Kind.HEAVY_RATE -> "snow falling too fast to drive"
+        DriveReason.Kind.SLUSH -> "slush from snow into near-freezing air"
+        DriveReason.Kind.FREEZE_AFTER_RAIN -> "wet roads freezing as temperatures drop"
+        DriveReason.Kind.BLOWING_SNOW -> "wind blowing snow across the roads"
+        DriveReason.Kind.DEEP_RECENT_SNOW -> "deep snow with more coming"
+        DriveReason.Kind.WET -> "wet roads"
+    }
+
+    /** The storm card's trigger note (why the card appeared at all). */
+    const val STORM_TRIGGER_TITLE = "Storm coming"
+
+    /** Wind-persistence line: "Gusts over {thr}: {hours} h, {from}–{to}". Templates slot values in. */
+    fun gustRun(thresholdLabel: String, hours: Int, from: String, to: String) =
+        "Gusts over $thresholdLabel: $hours h, $from–$to"
+
+    fun stormWindow(from: String, to: String) = "Storm window: $from → $to"
+}

@@ -52,4 +52,6 @@ kotlin {
 tasks.named<Test>("jvmTest") {
     // Opt-in tests against the live weather services: ./gradlew :core:jvmTest -Pnorthvane.live=true
     systemProperty("northvane.live", providers.gradleProperty("northvane.live").getOrElse("false"))
+    // Machine-freeze the storm-v2 golden vectors: -Psamw.genVectors=true (see StormV2VectorsTest)
+    systemProperty("samw.genVectors", providers.gradleProperty("samw.genVectors").getOrElse("false"))
 }
