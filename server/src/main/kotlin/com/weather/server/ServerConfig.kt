@@ -5,8 +5,8 @@ import java.io.File
 /** Start-up settings, from environment variables (docs/server-api.md). */
 data class ServerConfig(
     /**
-     * Mount point for anything the server might one day keep (compose.yaml maps ./data here).
-     * Nothing is written today: the server keeps no state about its visitors, only in-RAM caches.
+     * Mount point for the server's state: the VAPID key pair and push subscriptions
+     * (docs/server-api.md's "one stored exception"). Everything else stays in RAM.
      */
     val dataDir: File,
     val host: String = "0.0.0.0",
@@ -21,10 +21,26 @@ data class ServerConfig(
     val airNowKey: String? = null,
     /** Google Pollen key: the pollen card; without it /api/pollen answers available:false. */
     val pollenKey: String? = null,
+    /** WeeWX station URL: preferred current-conditions source (mobile parity). */
+    val weewxUrl: String? = null,
+    /** `none` | `basic` | `bearer` | `header` — the same modes as the mobile client. */
+    val weewxAuth: String = "none",
+    /** Username for `basic` auth (with [weewxSecret] as the password). */
+    val weewxUser: String? = null,
+    /** Password / bearer token / custom header value, per [weewxAuth]. */
+    val weewxSecret: String? = null,
+    /** Header name for `header` auth (reverse-proxy API keys). */
+    val weewxHeader: String? = null,
+    /** Station label shown in the source badge and footer. */
+    val weewxName: String = "My WeeWX station",
+    /** Freshness limit before the station is ignored, like the mobile check. */
+    val weewxMaxAgeMin: Int = 30,
     /** Per-upstream-call timeout; weather.gov sometimes sits on a request for minutes. */
     val upstreamTimeoutMs: Long = 10_000,
 ) {
     companion object {
+        private val WEEWX_AUTH_MODES = setOf("none", "basic", "bearer", "header")
+
         fun fromEnvironment(env: Map<String, String> = System.getenv()): ServerConfig = ServerConfig(
             dataDir = File(env["SAMW_DATA_DIR"]?.ifBlank { null } ?: "/data"),
             host = env["SAMW_HOST"]?.ifBlank { null } ?: "0.0.0.0",
@@ -34,6 +50,14 @@ data class ServerConfig(
             owmKey = env["SAMW_OWM_KEY"]?.trim()?.takeIf { it.isNotBlank() },
             airNowKey = env["SAMW_AIRNOW_KEY"]?.trim()?.takeIf { it.isNotBlank() },
             pollenKey = env["SAMW_POLLEN_KEY"]?.trim()?.takeIf { it.isNotBlank() },
+            weewxUrl = env["SAMW_WEEWX_URL"]?.trim()?.takeIf { it.isNotBlank() },
+            // An unknown mode falls back to `none` rather than guessing (contract default).
+            weewxAuth = env["SAMW_WEEWX_AUTH"]?.trim()?.lowercase()?.takeIf { it in WEEWX_AUTH_MODES } ?: "none",
+            weewxUser = env["SAMW_WEEWX_USER"]?.trim()?.takeIf { it.isNotBlank() },
+            weewxSecret = env["SAMW_WEEWX_SECRET"]?.trim()?.takeIf { it.isNotBlank() },
+            weewxHeader = env["SAMW_WEEWX_HEADER"]?.trim()?.takeIf { it.isNotBlank() },
+            weewxName = env["SAMW_WEEWX_NAME"]?.trim()?.takeIf { it.isNotBlank() } ?: "My WeeWX station",
+            weewxMaxAgeMin = env["SAMW_WEEWX_MAX_AGE_MIN"]?.toIntOrNull()?.coerceIn(1, 24 * 60) ?: 30,
             upstreamTimeoutMs = env["SAMW_UPSTREAM_TIMEOUT_MS"]?.toLongOrNull()?.coerceIn(1_000, 60_000) ?: 10_000,
         )
     }

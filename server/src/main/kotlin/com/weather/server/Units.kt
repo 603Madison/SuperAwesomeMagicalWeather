@@ -17,6 +17,10 @@ object Units {
     fun msToKph(ms: Double) = ms * 3.6
     fun inchesToMm(inches: Double) = inches * 25.4
 
+    // clientraw.txt speaks knots; Cumulus realtime.txt may declare inHg (mobile model/Units.kt).
+    fun knotsToKph(kn: Double) = kn * 1.852
+    fun inHgToHpa(inHg: Double) = inHg * 33.8638866667
+
     /**
      * Great-circle distance, the mobile model/GeoPoint.kt haversine: tides, rivers and the
      * outlook ports all sort and cut candidates by it.
@@ -75,5 +79,14 @@ object Units {
         val b = 243.04
         return (100.0 * exp(a * dewpointC / (b + dewpointC)) / exp(a * tempC / (b + tempC)))
             .coerceIn(0.0, 100.0)
+    }
+
+    /** Magnus-formula dew point (mobile model/Units.kt): fills what a station doesn't report. */
+    fun dewpointC(tempC: Double, humidityPercent: Double): Double? {
+        if (humidityPercent <= 0.0 || humidityPercent > 100.0) return null
+        val a = 17.625
+        val b = 243.04
+        val gamma = ln(humidityPercent / 100.0) + a * tempC / (b + tempC)
+        return b * gamma / (a - gamma)
     }
 }

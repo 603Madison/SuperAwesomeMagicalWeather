@@ -381,10 +381,12 @@ kbd {
 /* Today workspace grid */
 .today-grid { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); align-items: start; }
 .today-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-.today-rail { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.today-rail { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 .today-subgrid { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); align-items: start; }
 @media (min-width: 1100px) {
-  .today-grid { grid-template-columns: minmax(0, 1.55fr) minmax(300px, 0.6fr); }
+  /* The rail is a fixed column: ~320px (1100-1439), ~340px (≥1440) — the feedback was a cramped
+     248-300px squeeze, so the cards got a floor wide enough to breathe at their real heights. */
+  .today-grid { grid-template-columns: minmax(0, 1fr) 320px; }
   /* The rail scrolls with the page, then parks once its cards are in view. */
   .today-rail { position: sticky; top: 0; align-self: start; max-height: calc(100dvh - var(--topbar-h) - 40px); overflow: auto; padding-right: 2px; }
 }
@@ -392,10 +394,13 @@ kbd {
   .today-rail { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); align-items: start; }
 }
 @media (min-width: 1440px) {
+  .today-grid { grid-template-columns: minmax(0, 1fr) 340px; }
   .today-subgrid { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
 }
-/* The rail keeps a family evenness: cards breathe the same minimum, heads share the weight. */
-.today-rail .card { min-height: 148px; }
+/* Rail cards size to their content — the old 148px min-height clamp made flex shrink text under
+   the card edge (the clipped aurora/rivers feedback). Heads share the weight, bodies never crush. */
+.today-rail .card { padding: 16px; flex: 0 0 auto; }
+.today-rail .card-body > * { flex: 0 0 auto; }
 .card-head h2 { letter-spacing: 0.02em; }
 .card { scroll-margin-top: calc(var(--topbar-h) + 24px); }
 
@@ -434,6 +439,8 @@ kbd {
   max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .source-dot { width: 8px; height: 8px; border-radius: 50%; background: rgb(255 255 255 / 0.8); flex-shrink: 0; }
+/* WeeWX (the home station) gets the app's green marker, like the mobile source badge. */
+.source-dot.weewx { background: #4CAF7A; box-shadow: 0 0 0 2px rgb(76 175 122 / 0.35); }
 @media (max-width: 759px) {
   .hero-top { flex-wrap: wrap; }
   .hero-aside { max-width: none; margin-left: 0; }
@@ -522,21 +529,62 @@ kbd {
 .sun-times { display: flex; justify-content: space-between; font-size: 13px; color: var(--on-surface-variant); }
 
 /* Storm totals */
-.storm-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
-.storm-table th, .storm-table td { padding: 5px 6px; text-align: right; }
+.storm-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.storm-table th, .storm-table td { padding: 5px 5px; text-align: right; }
 .storm-table thead th { font-size: 11px; color: var(--on-surface-variant); font-weight: var(--w-medium); }
 .storm-table tbody th { text-align: left; color: var(--on-surface-variant); font-weight: var(--w-semibold); }
+/* Taller rows (min 30px, the crushed-table feedback) via vertical padding on cells: table rows
+   take the max of their cells' heights. */
+.storm-table tbody th, .storm-table tbody td { padding-block: 9px; }
 .storm-table tbody tr { border-top: 1px solid var(--outline-variant); }
 .storm-table td.wet { color: var(--primary); font-weight: var(--w-semibold); }
+/* The Ice column needs the wider (≥340px) rail; at 320px four columns fit without text crush. */
+.storm-table .col-ice { display: none; }
+@media (min-width: 1440px) { .storm-table .col-ice { display: table-cell; } }
 
-/* Did it rain? */
+/* Did it rain? — 14 dots wrap onto a second line in the rail instead of squashing (the jam
+   feedback): fixed 11px dots + 7px pitch need ~250px, and the rail's usable width is smaller. */
 .rain-verdict { font-weight: var(--w-semibold); }
-.rain-dots { display: flex; gap: 6px; align-items: center; padding-top: 4px; }
+.rain-dots { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; padding-top: 4px; }
 .rain-dot {
   width: 11px; height: 11px; border-radius: 50%; flex: none;
   border: 1.5px solid var(--primary); background: transparent;
 }
 .rain-dot.wet { background: var(--primary); }
+
+/* Hazard trackers (DailyCard expansion, Outlook Week-ahead) — the mobile panels' tinted chips */
+.daily-risk-dot {
+  display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  margin-left: 6px; vertical-align: 2px; flex: none;
+}
+.hazards { display: flex; flex-direction: column; gap: 8px; margin-top: 2px; }
+.hazard-panel { border-radius: 14px; padding: 10px 12px; }
+.hazard-head {
+  display: flex; align-items: center; gap: 7px; width: 100%; text-align: left;
+  background: none; border: 0; padding: 0; font-size: 13.5px; font-weight: var(--w-semibold); cursor: default;
+}
+.hazard-head.clickable { cursor: pointer; }
+.hazard-score { font-variant-numeric: tabular-nums; color: var(--on-surface); opacity: 0.8; margin-left: 2px; }
+.hazard-hint { margin-left: auto; font-size: 11.5px; font-weight: var(--w-medium); white-space: nowrap; }
+.hazard-summary { font-size: 12.5px; line-height: 1.45; }
+.hazard-details summary { cursor: pointer; font-size: 12px; font-weight: var(--w-semibold); color: var(--on-surface-variant); margin-top: 6px; }
+.hazard-prep { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; line-height: 1.45; }
+.hazard-prep-title { font-weight: var(--w-semibold); font-size: 13px; }
+.aurora-headline { font-weight: var(--w-semibold); font-size: 15px; }
+.aurora-nights { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; }
+.aurora-nights li { display: flex; justify-content: space-between; gap: 10px; }
+
+/* Outlook Home band: the week's outage scores as seven columns */
+.week-ahead { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px; }
+.wa-col { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
+.wa-name { font-size: 11.5px; font-weight: var(--w-medium); color: var(--on-surface-variant); }
+.wa-track { display: flex; align-items: flex-end; justify-content: center; height: 52px; width: 100%; }
+.wa-bar { display: block; width: 66%; max-width: 36px; border-radius: 6px 6px 3px 3px; min-height: 5px; }
+.wa-score { font-size: 11.5px; font-weight: var(--w-semibold); font-variant-numeric: tabular-nums; height: 14px; }
+.wa-icons { display: flex; gap: 6px; height: 13px; align-items: center; }
+
+/* Settings › Notifications */
+.test-note-button { margin-top: 4px; }
 
 /* Air & UV */
 .air-now b { font-size: 26px; font-weight: var(--w-semibold); }
@@ -569,11 +617,14 @@ kbd {
 
 /* Rivers & tides — Outlook hero numbers, not bullet lists */
 .gage-hero { display: flex; flex-direction: column; gap: 2px; }
+/* Name + distance on one ellipsized line (the clipped-flow feedback): nowrap carries the muted
+   distance span too, so long names ellipsize instead of wrapping into the figure. */
 .gage-hero-name { font-weight: var(--w-semibold); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gage-flow {
-  display: flex; align-items: baseline; gap: 8px;
-  font-size: 36px; line-height: 1.1; font-weight: var(--w-semibold); letter-spacing: -1.5px;
-  font-variant-numeric: tabular-nums;
+  /* The big figure never clips: comfortable line-height, nothing hides its overhang. */
+  display: flex; align-items: baseline; gap: 8px; overflow: visible;
+  font-size: 34px; line-height: 1.25; font-weight: var(--w-semibold); letter-spacing: -1.5px;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 .gage-flow span { font-size: 13px; font-weight: var(--w-medium); letter-spacing: 0; color: var(--on-surface-variant); }
 .gage-hero-meta { font-size: 12.5px; }

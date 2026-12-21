@@ -28,7 +28,7 @@ export interface Health {
 export interface Meta {
   version: string;
   /** keys.pollen gates the pollen card; without it /api/pollen answers available:false. */
-  keys: { owm: boolean; airnow: boolean; pollen?: boolean };
+  keys: { owm: boolean; airnow: boolean; pollen?: boolean; weewx?: boolean };
 }
 
 export interface GeoResult {
@@ -53,9 +53,11 @@ export interface PlaceInfo {
 }
 
 export interface Current {
-  source: "observation" | "hourly_estimate";
+  /** docs /api/current: "weewx" wins when the home station answers fresh (mobile chooseCurrent). */
+  source: "weewx" | "observation" | "hourly_estimate";
   timeZone: string;
   observedAt: string | null;
+  /** weewx results carry the configured SAMW_WEEWX_NAME (default "My WeeWX station"). */
   stationName: string | null;
   text: string | null;
   icon: IconSpec | null;
@@ -116,6 +118,9 @@ export interface DayPeriod {
   iceMm: number | null;
   /** New daily fields (docs /api/forecast): the 7-day expander shows these. */
   maxGustKph: number | null;
+  /** Sustained daily max (docs, for the ported OutageEstimator). Servers before the contract
+   * extension omit it; the hazards lib falls back to the max of the day/night halves. */
+  windMaxKph?: number | null;
   thunderProb: number | null;
   humidityRange: [number, number] | null;
   cloudRange: [number, number] | null;

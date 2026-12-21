@@ -33,6 +33,7 @@ export function Today({ onSearch }: { onSearch: () => void }) {
   const places = useSettings((s) => s.places);
   const active = useSettings((s) => s.active);
   const addPlace = useSettings((s) => s.addPlace);
+  const heating = useSettings((s) => s.heating);
   const current = useWeather((s) => s.current);
 
   const forecast = useWeather((s) => s.forecast);
@@ -122,7 +123,10 @@ export function Today({ onSearch }: { onSearch: () => void }) {
         )}
         <div className="today-subgrid">
           {forecast && <HourlyTable hourly={forecast.hourly} f={f} timeZone={zone} />}
-          {forecast && <DailyCard daily={forecast.daily} f={f} timeZone={zone} />}
+          {forecast && (
+            <DailyCard daily={forecast.daily} hourly={forecast.hourly} alerts={alerts} history={history}
+              heating={heating} f={f} timeZone={zone} />
+          )}
         </div>
         {loading && !current && <p className="muted">Loading the forecast…</p>}
         <SourcesFooter current={current} air={air} fetchedAt={fetchedAt} meta={meta} />
@@ -132,7 +136,10 @@ export function Today({ onSearch }: { onSearch: () => void }) {
         {day0 && <SunArc sunrise={day0.sunrise} sunset={day0.sunset} nowMinutes={nowMin} />}
         {forecast && <StormTotalsCard hourly={forecast.hourly} daily={forecast.daily} f={f} timeZone={zone} />}
         <RainCheckCard history={history} daily={forecast?.daily ?? []} f={f} timeZone={zone} />
-        {aurora && <AuroraCard bands={aurora.bands} zone={zone} latitude={home?.lat ?? null} />}
+        {aurora && forecast && (
+          <AuroraCard bands={aurora.bands} zone={zone} latitude={home?.lat ?? null} longitude={home?.lon ?? null}
+            hourly={forecast.hourly} daily={forecast.daily} />
+        )}
         {rivers && rivers.gages.length > 0 && <RiversCard rivers={rivers} f={f} timeZone={zone} />}
         {tides?.station && <TidesCard tides={tides} f={f} timeZone={zone} />}
         {pollen?.available && <PollenCard pollen={pollen} />}

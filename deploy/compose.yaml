@@ -27,6 +27,16 @@ services:
       # SAMW_OWM_KEY:            # OpenWeatherMap: coverage outside the NWS grid
       # SAMW_AIRNOW_KEY:         # AirNow: preferred over the Open-Meteo CAMS air-quality model
       # SAMW_POLLEN_KEY:         # Google Pollen: adds the Outlook pollen card (needs a billing-enabled key)
+      # Your own weather station (the app's WeeWX source): current conditions come from it first,
+      # falling back to NWS silently when it's stale or unreachable. The URL speaks the weewx skin
+      # JSON, clientraw.txt or Cumulus realtime.txt, auto-detected (docs/server-api.md).
+      # SAMW_WEEWX_URL: http://192.168.1.20/weewx/northvane.json
+      # SAMW_WEEWX_AUTH: none            # none | basic | bearer | header
+      # SAMW_WEEWX_USER / SAMW_WEEWX_SECRET / SAMW_WEEWX_HEADER
+      # SAMW_WEEWX_NAME: Back garden
+      # Browser notifications (opt-in; the one thing stored about visitors — see docs/server-api.md).
+      # They need the site served over HTTPS or opened as localhost; subscriptions live in
+      # ./data/subscriptions.json and vanish with the volume.
       # The server's time: only affects log timestamps.
       TZ: America/New_York
     healthcheck:

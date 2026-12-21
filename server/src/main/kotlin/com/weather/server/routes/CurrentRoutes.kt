@@ -7,6 +7,9 @@ import com.weather.server.Params
 import com.weather.server.Services
 import com.weather.server.ApiError
 import com.weather.server.Owm
+import com.weather.server.Solar
+import com.weather.server.WeeWx
+import com.weather.server.WeeWxReading
 import com.weather.server.round
 import com.weather.server.fraction
 import com.weather.server.toInt
@@ -15,9 +18,11 @@ import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
+import org.slf4j.LoggerFactory
 import java.time.Duration
 import java.time.Instant
 import java.time.OffsetDateTime
+import java.time.ZoneId
 
 @Serializable
 data class CurrentBody(
@@ -41,23 +46,101 @@ data class CurrentBody(
     val isNight: Boolean,
 )
 
+private val log = LoggerFactory.getLogger("samw")
+
 /**
- * GET /api/current — the latest station observation, the first five stations tried like the
- * mobile WeatherRepository, falling back to the first hourly forecast period (its "estimate"),
- * or OpenWeatherMap outside NWS coverage. Cached 10 minutes.
+ * GET /api/current — with `SAMW_WEEWX_URL` the local station is tried first and wins while fresh
+ * (mobile's chooseCurrent order: WeeWX > fresh NWS observation > OWM > hourly estimate); anything
+ * wrong with the station falls back to NWS silently. Without it: the latest station observation,
+ * the first five tried like the mobile WeatherRepository, falling back to the first hourly forecast
+ * period (its "estimate"), or OpenWeatherMap outside NWS coverage. Cached 10 minutes (WeeWX 2).
  */
 fun Route.currentRoutes(services: Services) {
     get("/api/current") {
         val lat = Params.lat(call.request.queryParameters["lat"])
         val lon = Params.lon(call.request.queryParameters["lon"])
         val key = Params.key(lat, lon)
-        call.respond(
-            services.cache.getOrLoad("current:$key", CacheTtl.CURRENT_MS) { buildCurrent(services, lat, lon) },
-        )
+        val body = if (services.config.weewxUrl == null) {
+            services.cache.getOrLoad("current:$key", CacheTtl.CURRENT_MS) { buildNwsCurrent(services, lat, lon) }
+        } else {
+            buildCurrent(services, lat, lon, key)
+        }
+        call.respond(body)
     }
 }
 
-internal suspend fun buildCurrent(services: Services, lat: Double, lon: Double): CurrentBody {
+internal suspend fun buildCurrent(services: Services, lat: Double, lon: Double, key: String): CurrentBody {
+    // The home station rides its own 2-minute cache key (contract), and any failure of it is
+    // invisible: debug log, then the NWS chain answers (mobile: a dead station never breaks the page).
+    val reading = weewxReading(services, lat, lon, key)
+    val base = try {
+        services.cache.getOrLoad("current:$key", CacheTtl.CURRENT_MS) { buildNwsCurrent(services, lat, lon) }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        if (reading == null) throw e // nothing local to stand in: surface the NWS failure as before
+        null
+    }
+    return reading?.let { mergeWeeWx(it, base, lat, lon) } ?: base!!
+}
+
+/** The fresh WeeWX reading, or null (station absent, unhappy, or stale). Never throws. */
+private suspend fun weewxReading(services: Services, lat: Double, lon: Double, key: String): WeeWxReading? {
+    services.cache.peek<WeeWxReading>("weewx:$key")?.let { return it }
+    val reading = try {
+        WeeWx.fetch(services.upstream, services.config, zoneProvider = { weewxZone(services, lat, lon) })
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        log.debug("WeeWX station unusable, falling back to NWS: {}", e.message)
+        return null
+    }
+    services.cache.put("weewx:$key", reading, CacheTtl.WEEWX_MS)
+    return reading
+}
+
+/** realtime.txt stamps are station-local wall time: read in the place's zone, mobile's rule. */
+private suspend fun weewxZone(services: Services, lat: Double, lon: Double): ZoneId =
+    try {
+        resolvePlace(services, lat, lon).point?.let { NwsApi.zoneOf(it) } ?: ZoneId.systemDefault()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        ZoneId.systemDefault()
+    }
+
+/**
+ * The contract's weewx envelope: the station's measurements win, anything it doesn't report
+ * (sky text, icon, visibility) comes from the NWS partner — mobile's chooseCurrent merge, where
+ * the skin JSON carries no icon code of its own, so the condition is the observation's (its text
+ * mapped through Condition.fromText when NWS sent no icon).
+ */
+internal fun mergeWeeWx(reading: WeeWxReading, base: CurrentBody?, lat: Double, lon: Double): CurrentBody {
+    val observed = reading.observedAt
+    return CurrentBody(
+        source = "weewx",
+        timeZone = base?.timeZone,
+        observedAt = observed?.toString() ?: base?.observedAt,
+        stationName = reading.stationName,
+        text = base?.text,
+        icon = base?.icon,
+        condition = base?.condition ?: "unknown",
+        temperatureC = round(reading.temperatureC ?: base?.temperatureC, 1),
+        feelsLikeC = round(reading.feelsLikeC ?: base?.feelsLikeC, 1),
+        humidity = fraction(reading.humidityPercent) ?: base?.humidity,
+        dewpointC = round(reading.dewpointC ?: base?.dewpointC, 1),
+        windSpeedKph = round(reading.windSpeedKph ?: base?.windSpeedKph, 1),
+        windGustKph = round(reading.windGustKph ?: base?.windGustKph, 1),
+        windDirection = toInt(reading.windDirectionDeg ?: base?.windDirection?.toDouble()),
+        pressureHpa = round(reading.pressureHpa ?: base?.pressureHpa, 1),
+        visibilityKm = base?.visibilityKm, // a private station doesn't measure it (mobile fills from NWS)
+        precipitationMm = round(reading.rainTodayMm ?: base?.precipitationMm, 2),
+        // Mobile's withDaylight: a WeeWX source's night flag comes from the sun, not the airport.
+        isNight = observed?.let { !Solar.isDaylight(lat, lon, it) } ?: (base?.isNight ?: false),
+    )
+}
+
+internal suspend fun buildNwsCurrent(services: Services, lat: Double, lon: Double): CurrentBody {
     val place = resolvePlace(services, lat, lon)
     val point = place.point
     if (point == null) {

@@ -9,6 +9,7 @@ import com.weather.server.routes.geoRoutes
 import com.weather.server.routes.healthRoutes
 import com.weather.server.routes.historyRoutes
 import com.weather.server.routes.nowcastRoutes
+import com.weather.server.routes.notifyRoutes
 import com.weather.server.routes.placeRoutes
 import com.weather.server.routes.pollenRoutes
 import com.weather.server.routes.radarRoutes
@@ -111,6 +112,7 @@ fun Application.module(services: Services) {
         riversRoutes(services)
         pollenRoutes(services)
         radarRoutes(services)
+        notifyRoutes(services)
         route("/api/{...}") {
             handle { call.respond(HttpStatusCode.NotFound, ErrorBody("not_found", "No such API")) }
         }

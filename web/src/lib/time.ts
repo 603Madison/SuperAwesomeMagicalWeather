@@ -145,6 +145,31 @@ export function wallOfInstant(date: Date, timeZone: string | null | undefined): 
   return intlStamp(date, timeZone);
 }
 
+/**
+ * A place's wall-clock string ("2026-12-18T21:00") to absolute epoch ms in that zone. Needed
+ * whenever a port compares wall times against absolute ones: the UTC Kp blocks (lib/aurora) and
+ * alert onsets (lib/hazards). Resolves the zone offset with two passes (a DST transition inside
+ * the window can leave the first guess an hour off); a null zone or unknown id uses the browser.
+ */
+export function wallToEpoch(wall: string, timeZone: string | null | undefined): number {
+  const naive = Date.parse(wall.length === 16 ? `${wall}:00` : wall);
+  if (Number.isNaN(naive)) return NaN;
+  if (!timeZone) return new Date(wall).getTime(); // browser-local wall time
+  try {
+    let epoch = naive;
+    for (let i = 0; i < 2; i++) {
+      // Offset = (what the wall clock reads at epoch in the zone) − (the UTC reading of epoch).
+      const stamp = intlStamp(new Date(epoch), timeZone);
+      const asUtc = Date.parse(`${stamp.slice(0, 19)}Z`);
+      epoch = naive + (epoch - asUtc);
+    }
+    return epoch;
+  } catch {
+    return new Date(wall).getTime();
+  }
+}
+
+/** "YYYY-MM-DDTHH:MM" for an absolute instant, rendered in the place's zone. */
 function intlStamp(date: Date, timeZone: string | null | undefined): string {
   try {
     const parts = new Intl.DateTimeFormat("en-CA", {

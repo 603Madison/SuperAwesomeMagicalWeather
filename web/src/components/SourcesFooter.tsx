@@ -13,7 +13,13 @@ export function SourcesFooter({ current, air, fetchedAt, meta }: {
   meta: Meta | null;
 }) {
   const lines = [];
-  if (current) lines.push(`Current: ${current.source === "observation" ? "NWS observation" : "NWS forecast estimate"}`);
+  if (current) {
+    // weewx first (docs "weewx results carry the configured station name"): "Current: My WeeWX station".
+    lines.push(`Current: ${current.source === "weewx"
+      ? (current.stationName || "My WeeWX station")
+      : current.source === "observation" ? "NWS observation" : "NWS forecast estimate"}`);
+  }
+  if (meta?.keys?.weewx && current?.source !== "weewx") lines.push("WeeWX home station configured (it answers when fresh)");
   lines.push("Forecast: National Weather Service");
   lines.push("Alerts: National Weather Service");
   lines.push("History: NOAA ACIS gridded data");

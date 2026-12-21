@@ -10,7 +10,7 @@ import kotlinx.serialization.Serializable
 data class HealthBody(val status: String, val version: String, val uptimeSeconds: Long)
 
 @Serializable
-data class KeysBody(val owm: Boolean, val airnow: Boolean, val pollen: Boolean)
+data class KeysBody(val owm: Boolean, val airnow: Boolean, val pollen: Boolean, val weewx: Boolean)
 
 @Serializable
 data class MetaBody(val version: String, val keys: KeysBody)
@@ -34,6 +34,7 @@ fun Route.healthRoutes(services: Services) {
                     owm = services.config.owmKey != null,
                     airnow = services.config.airNowKey != null,
                     pollen = services.config.pollenKey != null,
+                    weewx = services.config.weewxUrl != null,
                 ),
             ),
         )

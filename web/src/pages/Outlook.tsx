@@ -4,6 +4,7 @@ import { activePlace, useSettings, useWeather } from "../lib/state";
 import { Formatter } from "../lib/units";
 import { nowMinutesInZone, todayDateInZone } from "../lib/time";
 import { activityContext, scoreActivities } from "../lib/activities";
+import { auroraOutlook } from "../lib/aurora";
 import { sapInSeason } from "../lib/seasonal";
 import { gageRising, nearbyWaterTempC, nearestGage } from "../lib/water";
 import { hasWarningLevel } from "../lib/theme";
@@ -11,6 +12,7 @@ import { SunArc } from "../components/SunArc";
 import { Notice } from "../components/ui";
 import { ActivityBoard, bestPick } from "../components/outlook/ActivityBoard";
 import { WeekGlance } from "../components/outlook/WeekGlance";
+import { WeekAhead } from "../components/outlook/WeekAhead";
 import { AirCard } from "../components/cards/AirCard";
 import { AuroraCard } from "../components/cards/AuroraCard";
 import { DryingCard } from "../components/cards/DryingCard";
@@ -61,17 +63,25 @@ export function Outlook() {
   );
   const best = useMemo(() => bestPick(days, forecast?.hourly ?? [], zone), [days, forecast, zone]);
 
+  // The aurora surfaces all answer one question (lib/aurora): is anything visible tonight or
+  // tomorrow night? No → no Outlook tile, no side card, no mention anywhere (the brief's ask).
+  const auroraOn = !!(aurora && forecast && home)
+    && auroraOutlook(aurora.bands, forecast.daily, forecast.hourly, home.lat, home.lon, zone).nights.length > 0;
+
   const outdoorCards: ReactNode[] = [];
   if (forecast && days.length > 0) {
     outdoorCards.push(
       <div key="activities" className="col-8"><ActivityBoard days={days} hourly={forecast.hourly} timeZone={zone} /></div>,
     );
   }
-  if (today || aurora) {
+  if (today || auroraOn) {
     outdoorCards.push(
       <div key="side" className="col-4 outlook-side" aria-label="Sky">
         {today && <SunArc sunrise={today.sunrise} sunset={today.sunset} nowMinutes={nowMin} />}
-        {aurora && <AuroraCard bands={aurora.bands} zone={zone} latitude={latitude} />}
+        {auroraOn && forecast && aurora && home && (
+          <AuroraCard bands={aurora.bands} zone={zone} latitude={home.lat} longitude={home.lon}
+            hourly={forecast.hourly} daily={forecast.daily} />
+        )}
       </div>,
     );
   }
@@ -81,6 +91,14 @@ export function Outlook() {
   if (tides?.station) water.push(<div key="tides" className="col-6"><TidesCard tides={tides} f={f} timeZone={zone} /></div>);
 
   const homeGroup: ReactNode[] = [];
+  // The Home band opens with the week's hazard columns (the mobile day-row marks, widened out).
+  if (forecast) {
+    homeGroup.push(
+      <div key="week-ahead" className="col-12">
+        <WeekAhead daily={forecast.daily} hourly={forecast.hourly} alerts={alerts} history={history} timeZone={zone} />
+      </div>,
+    );
+  }
   const gardenShown = !!(forecast && gardenVisible(zone));
   if (air) homeGroup.push(<div key="air" className={pollen?.available ? "col-8" : "col-12"}><AirCard air={air} /></div>);
   if (pollen?.available) homeGroup.push(<div key="pollen" className="col-4"><PollenCard pollen={pollen} /></div>);
@@ -142,7 +160,10 @@ export function Outlook() {
           <Link to="/settings" className="text-button">Settings</Link>
         </section>
       )}
-      {anything && <WeekGlance days={days} daily={forecast?.daily ?? []} aurora={aurora} best={best} timeZone={zone} />}
+      {anything && (
+        /* The aurora tile follows the same gate as the cards: null unless a night is visible. */
+        <WeekGlance days={days} daily={forecast?.daily ?? []} aurora={auroraOn ? aurora : null} best={best} timeZone={zone} />
+      )}
       {bands.map(([title, cards]) =>
         cards.length > 0 ? (
           <section key={title} className="outlook-group" aria-label={title}>

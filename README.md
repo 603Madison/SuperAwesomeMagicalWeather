@@ -109,10 +109,14 @@ A desktop weather workspace in your browser, served by a small self-hosted
 server: the same interface language as the apps — Lexend type, the brand
 palettes, the code-drawn weather icons, the sky-gradient hero — laid out for
 big screens: a place rail with ⌘K search, multi-column forecast grids, a
-full-bleed radar with future cast, split-view alerts, shareable URLs. It
-speaks to the same NOAA/NWS, Open-Meteo, USGS, ACIS and IEM sources as the
-apps and needs no accounts: units, theme and saved places stay in your
-browser. Build and run it with:
+full-bleed radar over a real basemap with future cast, split-view alerts,
+the app's power-outage, frozen-pipe and black-ice outlooks with prep steps,
+and shareable URLs. It speaks to the same NOAA/NWS, Open-Meteo, USGS, ACIS
+and IEM sources as the apps, can prefer your own WeeWX station for current
+conditions, and needs no accounts: units, theme and saved places stay in
+your browser. Optional browser notifications (the one, opt-in thing the
+server remembers — [docs/server-api.md](docs/server-api.md)) tell you about
+warnings and incoming rain while the tab is closed. Build and run it with:
 
 ```
 podman build -t superawesomemagicalweather .        # from the repository root

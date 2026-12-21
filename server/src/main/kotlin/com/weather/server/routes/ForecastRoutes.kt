@@ -66,6 +66,9 @@ data class DailyEntry(
     val snowCm: Double?,
     val iceMm: Double?,
     val maxGustKph: Double?,
+    /** Sustained wind max (contract, for the ported OutageEstimator): the day's hourly periods
+     *  when they cover it, else the higher of the day/night periods' own wind. */
+    val windMaxKph: Double?,
     val thunderProb: Int?,
     val humidityRange: List<Double>?,
     val cloudRange: List<Double>?,
@@ -162,6 +165,11 @@ internal fun MergedDay.toDailyEntry(hourly: List<Period>, grid: NwsGridData?, zo
         snowCm = grid?.snow?.sum(from, to)?.let { round(it / 10.0, 1) },
         iceMm = grid?.ice?.sum(from, to)?.let { round(it, 2) },
         maxGustKph = round(grid?.windGust?.max(from, to), 1),
+        // Contract: sustained max, hourly periods when they cover the day, else the day/night winds.
+        windMaxKph = round(
+            inDay.mapNotNull { it.windKph }.maxOrNull() ?: listOfNotNull(day?.windKph, night?.windKph).maxOrNull(),
+            1,
+        ),
         thunderProb = toInt(grid?.thunderChance?.max(from, to)),
         humidityRange = rangeOf(
             inDay.mapNotNull { fraction(it.humidityPercent ?: grid?.humidity?.at(it.start.toInstant())) } +

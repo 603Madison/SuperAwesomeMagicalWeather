@@ -5,6 +5,22 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-21
+
+### Added
+- **Browser notifications** for the web (opt-in): NWS warnings and watches for your place, rain starting within 30 minutes, and an optional 7 PM tonight summary — delivered by Web Push even with the tab closed, with per-category switches in Settings › Notifications. This is the one thing the server remembers about a browser (an opt-in file in its data volume, wipeable, unsubscribe one tap away); everything else stays as it was: no accounts, nothing stored.
+- **Your WeeWX station as a source** (web server): point `SAMW_WEEWX_URL` at your skin JSON, clientraw.txt or Cumulus realtime page and current conditions come from it first, exactly like the phone app's source priority, with the green-dot badge. Stale or unreachable: silently back to NWS.
+- **The app's hazard outlooks on the web**, same math as the phone: power-outage risk (leaf-on wind physics, ice, wet snow, alert floors) with the prep checklist, frozen-pipe risk, and morning frost & black ice — in every day's expander and a week-ahead strip on Outlook. Settings gains Home heating so the advice knows your furnace needs power.
+
+### Changed
+- **Aurora, on a leash**: the web's aurora card appears only when the forecast actually reaches your geomagnetic latitude tonight or tomorrow night (the app's Kp-oval model), instead of showing every quiet Kp 2.
+- Today's right rail breathes: no clipped cards or cut-off figures, roomier tables and chips.
+- The sun arc keeps the app's functional gold in every theme color (data semantics, not decoration).
+
+### Fixed
+- The web no longer shows "Refresh failed" when a side source lags: slow air/river/tide feeds keep their last data with an "old data" note while an amber pill says services are slow and retries happen on their own. A slow upstream on the server now answers from cache instead of erroring, and its timeout matches the app's (10 s).
+- VAPID JWT signatures: the DER converter rejected every real signature (SEQUENCE tag).
+
 ## [2.7.0] - 2026-12-20
 
 ### Added

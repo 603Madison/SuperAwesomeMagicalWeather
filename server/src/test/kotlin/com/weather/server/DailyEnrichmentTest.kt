@@ -73,9 +73,11 @@ class DailyEnrichmentTest {
 
     @Test
     fun dailyFieldsDeriveFromHourlyPeriodsAndGridSeries() {
-        val hourly = listOf(period("2026-12-18T10:00:00-05:00", "2026-12-18T11:00:00-05:00", isDay = true, tempC = 8.0, windKph = null, humidityPercent = 40.0, pop = null))
+        val hourly = listOf(period("2026-12-18T10:00:00-05:00", "2026-12-18T11:00:00-05:00", isDay = true, tempC = 8.0, windKph = 33.0, humidityPercent = 40.0, pop = null))
         val entry = day.toDailyEntry(hourly, grid, zone, emptyMap())
         assertEquals(46.3, entry.maxGustKph!!, 0.001) // the grid's gust peak over 06:00→06:00 local
+        // windMaxKph (contract, OutageEstimator): the hour's 33 beats both period winds (24.1/11.2).
+        assertEquals(33.0, entry.windMaxKph!!, 0.001)
         assertEquals(30, entry.thunderProb)
         assertEquals(listOf(0.4, 0.92), entry.humidityRange) // the 40% period undercuts the grid's 55% floor
         assertEquals(listOf(0.1, 0.8), entry.cloudRange)
@@ -89,6 +91,23 @@ class DailyEnrichmentTest {
     }
 
     @Test
+    fun sustainedWindMaxFallsBackToTheDayPartsWhenHoursRunOut() {
+        // Hourly periods stop at 36 h: later merged days take the higher of their day/night winds.
+        val entry = day.toDailyEntry(emptyList(), grid, zone, emptyMap())
+        assertEquals(24.1, entry.windMaxKph!!, 0.001)
+        // Periods that cover the day but report no wind at all still fall back the same way.
+        val calmHours = listOf(period("2026-12-18T10:00:00-05:00", "2026-12-18T11:00:00-05:00", isDay = true, tempC = 8.0, windKph = null, humidityPercent = null, pop = null))
+        assertEquals(24.1, day.toDailyEntry(calmHours, grid, zone, emptyMap()).windMaxKph!!, 0.001)
+        // And a windless everything stays null (contract: null when nothing reported).
+        val windless = MergedDay(
+            LocalDate.parse("2026-12-18"),
+            day = period("2026-12-18T06:00:00-05:00", "2026-12-18T18:00:00-05:00", isDay = true, tempC = 9.0, windKph = null, humidityPercent = null, pop = null),
+            night = period("2026-12-18T18:00:00-05:00", "2026-12-19T06:00:00-05:00", isDay = false, tempC = 1.0, windKph = null, humidityPercent = null, pop = null),
+        )
+        assertNull(windless.toDailyEntry(emptyList(), grid, zone, emptyMap()).windMaxKph)
+    }
+
+    @Test
     fun missingGridKeepsEveryDerivedFieldNull() {
         val entry = day.toDailyEntry(emptyList(), null, zone, emptyMap())
         assertNull(entry.maxGustKph)
@@ -98,6 +117,8 @@ class DailyEnrichmentTest {
         assertNull(entry.precipMm)
         assertNull(entry.iceMm)
         assertNull(entry.day?.precipMm)
+        // windMaxKph comes from the periods, not the grid, so it survives without one.
+        assertEquals(24.1, entry.windMaxKph!!, 0.001)
         // The part windows still work without a grid: text carries through, numbers stay null.
         assertEquals("Sunny", (entry.day as DayPart).text)
     }

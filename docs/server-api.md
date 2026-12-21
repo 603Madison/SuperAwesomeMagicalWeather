@@ -75,7 +75,18 @@ OpenWeatherMap used as fallback source).
 ### GET /api/current?lat=&lon=
 Latest station observation (`/stations/{id}/observations/latest`, first 5 stations tried, like
 `NwsParsers.parseObservation` + `JsonExt.quant`), falling back to the first hourly forecast period
-(the mobile "estimate").
+(the mobile "estimate"). With `SAMW_WEEWX_URL` set, the local station is tried first, and when it
+answers fresh JSON it wins — the same order as the mobile repo's `chooseCurrent` (WeeWX > fresh
+NWS observation > OWM > hourly estimate):
+→ `{"source":"weewx"|"observation"|"hourly_estimate",...}` — `weewx` results carry the configured
+station name (`SAMW_WEEWX_NAME`, default "My WeeWX station") and the green-dot badge the app
+shows. Any WeeWX problem (timeout, bad credentials, stale beyond `SAMW_WEEWX_MAX_AGE_MIN`) falls
+back to NWS silently, exactly like the mobile app: a dead home station never breaks the page.
+WeeWX responses are cached 2 min (home-lab refresh), everything else as the section throttles fix.
+The station URL speaks the same three formats the mobile client auto-detects: the repo's `weewx/`
+skin JSON (`northvane_format` key), clientraw.txt, and Cumulus realtime.txt — parsers ported
+verbatim from `core/.../weewx/WeeWxParsers.kt` (units are already metric in the skin; clientraw
+and realtime decode per that file).
 → `{"source":"observation"|"hourly_estimate","timeZone":"...","observedAt":"2026-12-18T20:53:00-05:00",
 "stationName":"Athens Ben Epps Airport","text":"Mostly Cloudy","icon":{...},"condition":"mostly_cloudy",
 "temperatureC":7.2,"feelsLikeC":4.1,"humidity":0.62,"dewpointC":0.4,"windSpeedKph":19.3,
@@ -106,7 +117,9 @@ One call returning both, since NWS drives them from the same place:
 ```
 Daily `maxGustKph`, `thunderProb`, `humidityRange` and `cloudRange` come from the day's hourly
 periods and grid series (the mobile 7-day expander shows gusts, thunder, humidity range and cloud
-cover — same numbers, web layout). `day` or `night` is null when NWS didn't issue that half in the
+cover — same numbers, web layout). `windMaxKph` (sustained max, from the same sources) is added
+for the ported `OutageEstimator`, which scores gusts and sustained wind separately.
+`day` or `night` is null when NWS didn't issue that half in the
 window (tonight's entry after sunset is night-only, like the app's "Tonight" period).
 Sunrise/sunset come from Open-Meteo (`https://api.open-meteo.com/v1/forecast?daily=sunrise,sunset`)
 for the place's time zone — keyless, already in the mobile app's API family.
@@ -190,6 +203,38 @@ The full tile URL the SPA builds is `{base}/{layer}/{z}/{x}/{y}.png` for past an
 Cache 10 min. (Satellite underlay is deliberately not in this release: nowCOAST WMS would add a
 second external tile host to the CSP; IEM tiles cover what the web radar needs.)
 
+### Notifications (Web Push) — the one stored exception
+The server keeps no visitor data, with exactly one opt-in exception: browser push subscriptions,
+so it can say "there's a warning over Barnington" while no tab is open. Stored in
+`$SAMW_DATA_DIR/subscriptions.json` (file mode 600, atomic rewrite): the push endpoint + keys,
+the place (name, lat, lon) the subscription watches, the notification preferences, and the
+subscription's own random read token. No IP addresses, no history beyond a bounded set of dedup
+keys per subscription; deleting the file (or `podman rm` the volume) erases everything, and the
+web's Settings › Notifications toggle unsubscribes cleanly. This is deliberate and documented
+here because it is the one place the app bends its own rule (the mobile app keeps comparable
+state in WorkManager).
+
+- `GET /api/notify/vapid` → `{"publicKey":"<base64url P-256 raw point>"}`. The key pair is
+  generated once into `$SAMW_DATA_DIR/vapid.json` (0600).
+- `POST /api/notify/subscribe` `{"endpoint","p256dh","auth","name":null,"place":{"lat","lon",
+  "name"},"prefs":{"warning":true,"watch":true,"advisory":false,"statement":false,
+  "rainSoon":true,"tonight":false}}` → `201 {"token"}` (returned once; upsert by endpoint).
+  Body size capped at 4 KB; endpoint must be an https URL with a host the server can reach;
+  p256dh/auth are base64url of 65/16 bytes.
+- `POST /api/notify/unsubscribe` `{"endpoint"}` → `204`. The endpoint is itself the secret.
+- `GET /api/notify/pending`, header `X-SAMW-Push-Token: <token>` → `{"items":[{"id","kind":
+  "alert"|"rain"|"tonight","title","body","url","time","threadId"}]}` — the subscription's unread
+  queue (≤12 items, ≤12 h old; fetching marks them read). `alert` items carry NWS text; `rain` and
+  `tonight` carry only the trigger (the app composes their wording from live data, reusing its
+  own headline/tonight logic, so text never disagrees with the page).
+- Scheduler, every 5 min: for each distinct rounded place, active alerts (shared cache) matched
+  against each subscription's category prefs, and `rainSoon` from the nowcast endpoint (≥0.1 mm
+  in the next 30 min, once per hour block). `tonight` fires at 19:15 place-local when enabled.
+  Events dedup by (subscription, kind, threadId-or-day). Each queued event triggers one VAPID
+  POST to the push endpoint with an empty body — a poke; the service worker does the fetch.
+  Push 404/410 removes the subscription; other failures retry at most 2 more ticks. No upstream
+  calls beyond the cached ones.
+
 ## Environment variables (server)
 
 | Variable | Default | Meaning |
@@ -202,6 +247,11 @@ second external tile host to the CSP; IEM tiles cover what the web radar needs.)
 | `SAMW_OWM_KEY` | unset | OpenWeatherMap key → fallback source outside NWS coverage (mobile parity) |
 | `SAMW_AIRNOW_KEY` | unset | AirNow API key → preferred air-quality source |
 | `SAMW_POLLEN_KEY` | unset | Google Pollen key → the Outlook pollen card (hidden without it) |
+| `SAMW_WEEWX_URL` | unset | WeeWX / weather-station URL → preferred current-conditions source (mobile parity) |
+| `SAMW_WEEWX_AUTH` | `none` | `none` \| `basic` \| `bearer` \| `header` (same modes as the mobile client) |
+| `SAMW_WEEWX_USER`, `SAMW_WEEWX_SECRET`, `SAMW_WEEWX_HEADER` | unset | Credentials, and the header name for `header` auth |
+| `SAMW_WEEWX_NAME` | `My WeeWX station` | Station label shown in the source badge and footer |
+| `SAMW_WEEWX_MAX_AGE_MIN` | `30` | Freshness limit before the station is ignored (like the mobile check) |
 | `SAMW_UPSTREAM_TIMEOUT_MS` | `10000` | Per-upstream-call timeout (mobile's OkHttp runs the same 10 s) |
 | `SAMW_JAVA_OPTS` | `-XX:MaxRAMPercentage=75 -XX:+UseSerialGC` | Container JVM flags |
 

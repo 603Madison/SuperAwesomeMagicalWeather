@@ -32,9 +32,9 @@ export function SunArc({ sunrise, sunset, nowMinutes }: SunArcProps) {
           <>
             <polyline
               points={traveled.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ")}
-              fill="none" stroke="var(--primary)" strokeWidth={2.5} strokeLinecap="round"
+              fill="none" stroke="#FFB627" strokeWidth={2.5} strokeLinecap="round"
             />
-            <circle cx={point(progress).x} cy={point(progress).y} r={4.5} fill="var(--tertiary)" stroke="var(--container)" strokeWidth={1} />
+            <circle cx={point(progress).x} cy={point(progress).y} r={4.5} fill="#FFB627" stroke="var(--container)" strokeWidth={1} />
           </>
         )}
       </svg>

@@ -37,10 +37,13 @@ class RoutingSmokeTest {
 
         val meta = LenientJson.parseToJsonElement(http.get("/api/meta").bodyAsText()).asObj()!!
         assertEquals(Services.version, meta.str("version"))
-        // No keys in this config: the SPA shows all three sources as absent.
-        assertEquals(false, meta.obj("keys")?.bool("owm"))
-        assertEquals(false, meta.obj("keys")?.bool("airnow"))
-        assertEquals(false, meta.obj("keys")?.bool("pollen"))
+        // No keys in this config: the SPA shows all four sources as absent.
+        val keys = meta.obj("keys")!!
+        assertEquals(setOf("owm", "airnow", "pollen", "weewx"), keys.keys)
+        assertEquals(false, keys.bool("owm"))
+        assertEquals(false, keys.bool("airnow"))
+        assertEquals(false, keys.bool("pollen"))
+        assertEquals(false, keys.bool("weewx"))
 
         // The contract's CSP, with IEM as the only external origin.
         val csp = health.headers["Content-Security-Policy"].orEmpty()

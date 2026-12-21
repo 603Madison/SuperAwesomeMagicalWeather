@@ -11,6 +11,16 @@ class Services(val config: ServerConfig) : AutoCloseable {
 
     val startedAt = System.currentTimeMillis()
 
+    /**
+     * The one stored exception (docs/server-api.md "Notifications"): opt-in browser push
+     * subscriptions, in $SAMW_DATA_DIR/subscriptions.json. Built lazily so a server nobody ever
+     * subscribed to — and every test — writes nothing to disk.
+     */
+    val subscriptions: Subscriptions by lazy { Subscriptions(config.dataDir) }
+
+    /** The VAPID identity, generated once into $SAMW_DATA_DIR/vapid.json; lazy like the stores above. */
+    val vapid: VapidKeys by lazy { VapidKeys.loadOrCreate(config.dataDir) }
+
     override fun close() = upstream.close()
 
     companion object {
@@ -34,6 +44,9 @@ object CacheTtl {
     const val AIR_MS = 30L * 60 * 1000
     const val AURORA_MS = 3L * 60 * 60 * 1000
     const val GEO_MS = 24L * 60 * 60 * 1000
+
+    /** Home-lab refresh: WeeWX answers are cached 2 minutes (docs/server-api.md, /api/current). */
+    const val WEEWX_MS = 2L * 60 * 1000
 
     /** Daily-grain data (docs/server-api.md): the contract's stated lifetimes. */
     const val HISTORY_MS = 60L * 60 * 1000

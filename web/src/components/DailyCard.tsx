@@ -1,8 +1,12 @@
-import { useState } from "react";
-import type { DayPeriod, IconSpec } from "../lib/types";
+import { useMemo, useState } from "react";
+import type { DayPeriod, HistoryResponse, HourPeriod, IconSpec, WeatherAlertItem } from "../lib/types";
 import type { Formatter } from "../lib/units";
 import { clock, dayName } from "../lib/time";
 import { TEMP_BAR } from "../lib/theme";
+import {
+  dayHazards, describeOutageFactor, describePipeFactor, iceColor, iceTitle, ICE_REASON_LABELS, iceTips,
+  outagePrep, OUTAGE_COLORS, OUTAGE_LABELS, pipePrep, heatById, type DayHazards,
+} from "../lib/hazards";
 import { WeatherCard } from "./WeatherCard";
 import { WeatherIcon } from "./WeatherIcon";
 
@@ -10,10 +14,26 @@ import { WeatherIcon } from "./WeatherIcon";
  * Seven days, one row each: name, icon, pop, and a bar showing the day's range on the week's
  * scale with the #5AA9F7→#F7B955→#F2784B temperature ramp (the mobile ui/.../TemperatureRange.kt).
  * Rows expand to the finer numbers — gusts, thunder, humidity and cloud ranges, snow and ice —
- * the same set the mobile 7-day expander shows, fed by the new /api/forecast daily fields.
+ * the same set the mobile 7-day expander shows, fed by the new /api/forecast daily fields, plus
+ * the ported hazard panels: outage risk, morning frost/black ice and frozen pipes (the mobile
+ * ForecastSections/HazardSections panels: chip, factor line, tap-for-prep list).
  */
-export function DailyCard({ daily, f, timeZone }: { daily: DayPeriod[]; f: Formatter; timeZone: string | null }) {
+export function DailyCard({ daily, hourly, alerts, history, heating, f, timeZone }: {
+  daily: DayPeriod[];
+  hourly: HourPeriod[];
+  alerts: WeatherAlertItem[];
+  history: HistoryResponse | null;
+  /** Settings › Home heating (HeatType ids); shapes the prep steps like mobile. */
+  heating: string[];
+  f: Formatter;
+  timeZone: string | null;
+}) {
   const [open, setOpen] = useState<string | null>(null);
+  const heat = useMemo(() => heatById(heating), [heating]);
+  const hazards = useMemo(
+    () => new Map(daily.map((d) => [d.date, dayHazards(d, daily, hourly, alerts, history, timeZone)])),
+    [daily, hourly, alerts, history, timeZone],
+  );
   if (daily.length === 0) return null;
   const days = daily.slice(0, 7);
   const weekLow = Math.min(...days.map((d) => d.lowC ?? Infinity));
@@ -37,6 +57,7 @@ export function DailyCard({ daily, f, timeZone }: { daily: DayPeriod[]; f: Forma
         const left = ((d.lowC ?? weekLow) - weekLow) / span * 100;
         const width = Math.max(((d.highC ?? weekHigh) - (d.lowC ?? weekLow)) / span * 100, 3);
         const isOpen = open === d.date;
+        const hz = hazards.get(d.date) ?? null;
         return (
           <div key={d.date} className="daily-row">
             <button
@@ -45,7 +66,15 @@ export function DailyCard({ daily, f, timeZone }: { daily: DayPeriod[]; f: Forma
               aria-expanded={isOpen}
               onClick={() => setOpen(isOpen ? null : d.date)}
             >
-              <span className="daily-name">{dayName(d.date, today)}</span>
+              <span className="daily-name">
+                {dayName(d.date, today)}
+                {/* The compact 7-day mark, like the mobile row glyph: outage dot when something
+                    actually raises the risk (models' hasRisk — explanatory notes don't count). */}
+                {hz?.outage?.hasRisk && (
+                  <i className="daily-risk-dot" style={{ background: OUTAGE_COLORS[hz.outage.level] }}
+                    aria-label={`Outage risk ${OUTAGE_LABELS[hz.outage.level]}`} title={`Outage risk: ${OUTAGE_LABELS[hz.outage.level]}`} />
+                )}
+              </span>
               <WeatherIcon condition={d.day?.icon} size={26} label={`${d.day?.text ?? d.day?.condition ?? ""} daytime`} />
               <span className="daily-pop">{d.pop != null && d.pop >= 20 ? `${d.pop}%` : ""}</span>
               <span className="daily-low">{f.temperature(d.lowC)}</span>
@@ -86,6 +115,7 @@ export function DailyCard({ daily, f, timeZone }: { daily: DayPeriod[]; f: Forma
                   {d.cloudRange && <Detail label="Clouds" value={`${Math.round(d.cloudRange[0] * 100)}–${Math.round(d.cloudRange[1] * 100)}%`} />}
                   {d.sunrise && d.sunset && <Detail label="Sun" value={`↑ ${clock(d.sunrise)} ↓ ${clock(d.sunset)}`} />}
                 </div>
+                {hz && <HazardBlock hz={hz} heat={heat} f={f} />}
                 {timeZone && <p className="fineprint muted">Times in {timeZone}.</p>}
               </div>
             )}
@@ -94,6 +124,124 @@ export function DailyCard({ daily, f, timeZone }: { daily: DayPeriod[]; f: Forma
       })}
     </WeatherCard>
   );
+}
+
+/**
+ * The day expansion's hazard panels, mirroring the mobile OutagePanel/IcePanel/PipePanel:
+ * a tinted chip with the level, the top factors as one muted line, and a "Prepare" list that
+ * opens on click when there are steps (outage opens at HIGH+ like the Kotlin's canPrepare).
+ */
+function HazardBlock({ hz, heat, f }: { hz: DayHazards; heat: ReturnType<typeof heatById>; f: Formatter }) {
+  const [showOutagePrep, setShowOutagePrep] = useState(false);
+  const [showPipePrep, setShowPipePrep] = useState(false);
+  const outage = hz.outage?.hasRisk ? hz.outage : null;
+  const pipes = hz.pipes;
+  const ice = hz.ice;
+  const canPrepare = outage != null && (outage.level === "HIGH" || outage.level === "VERY_HIGH");
+  return (
+    <div className="hazards">
+      {outage && (
+        <div className="hazard-panel" style={{ background: tint(OUTAGE_COLORS[outage.level]) }}>
+          <button
+            type="button"
+            className={`hazard-head ${canPrepare ? "clickable" : ""}`}
+            disabled={!canPrepare}
+            onClick={() => setShowOutagePrep((v) => !v)}
+            aria-expanded={showOutagePrep}
+          >
+            <Bolt color={OUTAGE_COLORS[outage.level]} />
+            <span style={{ color: OUTAGE_COLORS[outage.level] }}>Power outage risk: {OUTAGE_LABELS[outage.level]}</span>
+            <span className="hazard-score">{outage.score}</span>
+            {canPrepare && <span className="muted hazard-hint">{showOutagePrep ? "Hide" : "How to prepare"}</span>}
+          </button>
+          <p className="muted hazard-summary">
+            {outage.factors.length
+              ? outage.factors.slice(0, 4).map((ft) => describeOutageFactor(ft, f)).join(" · ")
+              : "No significant wind, ice or heavy snow expected."}
+          </p>
+          {showOutagePrep && canPrepare && (
+            <ul className="hazard-prep">
+              <li className="hazard-prep-title">Get ready for an outage</li>
+              {outagePrep(outage, heat).map((step) => <li key={step}>• {step}</li>)}
+            </ul>
+          )}
+        </div>
+      )}
+      {ice && (
+        <div className="hazard-panel" style={{ background: tint(iceColor(ice)) }}>
+          <div className="hazard-head">
+            <IceGlyph color={iceColor(ice)} />
+            <span style={{ color: iceColor(ice) }}>{iceTitle(ice)}</span>
+          </div>
+          <p className="muted hazard-summary">
+            {[
+              ...ice.reasons.map((r) => ICE_REASON_LABELS[r]),
+              `Low near ${f.temperatureWithUnit(ice.lowC)}${ice.coldestAt ? ` around ${clock(ice.coldestAt)}` : ""}`,
+            ].join(" · ")}
+          </p>
+          {iceTips(ice).length > 0 && (
+            <details className="hazard-details">
+              <summary>{ice.blackIce ? "Before you drive" : "Before you head out"}</summary>
+              <ul className="hazard-prep">
+                {iceTips(ice).map((tip) => <li key={tip}>• {tip}</li>)}
+              </ul>
+            </details>
+          )}
+        </div>
+      )}
+      {pipes && (
+        <div className="hazard-panel" style={{ background: tint(OUTAGE_COLORS[pipes.level]) }}>
+          <button
+            type="button"
+            className="hazard-head clickable"
+            onClick={() => setShowPipePrep((v) => !v)}
+            aria-expanded={showPipePrep}
+          >
+            <Drop color={OUTAGE_COLORS[pipes.level]} />
+            <span style={{ color: OUTAGE_COLORS[pipes.level] }}>Frozen pipe risk: {OUTAGE_LABELS[pipes.level]}</span>
+            <span className="muted hazard-hint">{showPipePrep ? "Hide" : "How to prepare"}</span>
+          </button>
+          <p className="muted hazard-summary">{pipes.factors.map((ft) => describePipeFactor(ft, f)).join(" · ")}</p>
+          {showPipePrep && (
+            <ul className="hazard-prep">
+              <li className="hazard-prep-title">Keep pipes from freezing</li>
+              {pipePrep(pipes, heat, f).map((step) => <li key={step}>• {step}</li>)}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The panels' background: level color at 12%, like the Kotlin's color.copy(alpha = 0.12f). */
+const tint = (color: string) => `color-mix(in srgb, ${color} 12%, transparent)`;
+
+/** ForecastSections.kt PowerGlyph (bolt path), drawn inline. */
+function Bolt({ color }: { color: string }) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" style={{ flex: "none" }}>
+      <path fill={color} d="M8.68 0 1.68 8.12h4.76L5.04 14 12.32 5.6H7.7z" />
+    </svg>
+  );
+}
+
+/** HazardSections.kt DropGlyph. */
+function Drop({ color }: { color: string }) {
+  return (
+    <svg width="13" height="14" viewBox="0 0 13 14" aria-hidden="true" style={{ flex: "none" }}>
+      <path fill={color} d="M6.5 0C4.2 3.4 1.5 6.4 1.8 9.4c.3 3 2 4.9 4.7 4.9s4.4-1.9 4.7-4.9C11.5 6.4 8.8 3.4 6.5 0Z" />
+    </svg>
+  );
+}
+
+/** HazardSections.kt IceGlyph: six arms from the center. */
+function IceGlyph({ color }: { color: string }) {
+  const arms = Array.from({ length: 6 }, (_, i) => {
+    const a = ((90 + i * 60) * Math.PI) / 180;
+    return <line key={i} x1={7} y1={7} x2={7 + 6 * Math.cos(a)} y2={7 - 6 * Math.sin(a)} stroke={color} strokeWidth="1.7" strokeLinecap="round" />;
+  });
+  return <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" style={{ flex: "none" }}>{arms}</svg>;
 }
 
 function Half({ label, icon, text, wind, precip, f }: {

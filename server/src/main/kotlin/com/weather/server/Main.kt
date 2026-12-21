@@ -2,6 +2,10 @@ package com.weather.server
 
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import org.slf4j.LoggerFactory
 import kotlin.system.exitProcess
 
@@ -24,8 +28,6 @@ fun main(args: Array<String>) {
 private fun serve(config: ServerConfig) {
     val log = LoggerFactory.getLogger("samw")
     val services = Services(config)
-    // The server keeps nothing on disk today; the data dir exists as the container's mount point,
-    // and its path in the log tells the operator where caches and state would go if they ever do.
     log.info(
         "SuperAwesomeMagicalWeather server {} listening on {}:{}, data dir {}{}",
         Services.version,
@@ -40,7 +42,18 @@ private fun serve(config: ServerConfig) {
         if (config.airNowKey != null) "have" else "no",
         if (config.pollenKey != null) "have" else "no",
     )
+    // The one stored exception (docs/server-api.md): push subscriptions and the VAPID identity,
+    // both under the data dir, both wipeable by deleting the file.
+    log.info(
+        "Web push enabled; WeeWX: {}",
+        config.weewxUrl?.let { "station at $it (auth ${config.weewxAuth}, max age ${config.weewxMaxAgeMin} min, label \"${config.weewxName}\")" }
+            ?: "not configured",
+    )
+    // Background services ride the application scope: one daemon coroutine, cancelled at shutdown,
+    // exactly how the container's own lifecycle bounds them.
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    PushScheduler(services).start(scope)
     val server = embeddedServer(Netty, port = config.port, host = config.host) { module(services) }
-    Runtime.getRuntime().addShutdownHook(Thread { server.stop(1_000, 5_000); services.close() })
+    Runtime.getRuntime().addShutdownHook(Thread { server.stop(1_000, 5_000); scope.cancel(); services.close() })
     server.start(wait = true)
 }

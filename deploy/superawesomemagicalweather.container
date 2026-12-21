@@ -33,6 +33,11 @@ Environment=TZ=America/New_York
 # The same optional sources the mobile app offers, if you have keys (README › Sources):
 # Environment=SAMW_OWM_KEY=...
 # Environment=SAMW_AIRNOW_KEY=...
+# Your own WeeWX station as the current-conditions source (docs/server-api.md):
+# Environment=SAMW_WEEWX_URL=http://192.168.1.20/weewx/northvane.json
+# Environment=SAMW_WEEWX_NAME=Back garden
+# Browser notifications are opt-in and stored in the volume's subscriptions.json (the one
+# exception to keeping nothing about visitors); they need HTTPS or localhost in the browser.
 # Better in a file only you can read, when you add keys:
 # EnvironmentFile=%h/.config/superawesomemagicalweather.env
 AutoUpdate=registry

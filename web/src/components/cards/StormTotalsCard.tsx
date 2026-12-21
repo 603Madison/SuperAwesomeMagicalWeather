@@ -25,7 +25,9 @@ export function StormTotalsCard({ hourly, daily, f, timeZone }: {
             <th scope="col">Window</th>
             <th scope="col">Rain</th>
             <th scope="col">Snow</th>
-            <th scope="col">Ice</th>
+            {/* The Ice column rides the ≥340px rail (styles.css .col-ice): at 320px the four
+                remaining columns fit without crushing; five of them did not. */}
+            <th scope="col" className="col-ice">Ice</th>
             <th scope="col">Max gust</th>
           </tr>
         </thead>
@@ -35,7 +37,7 @@ export function StormTotalsCard({ hourly, daily, f, timeZone }: {
               <th scope="row">{w.label}</th>
               <td className={showRain(w.rainMm) ? "wet" : "muted"}>{showRain(w.rainMm) ? f.precipitation(w.rainMm) : "—"}</td>
               <td className={showSnow(w.snowCm) ? "wet" : "muted"}>{showSnow(w.snowCm) ? f.snow(w.snowCm) : "—"}</td>
-              <td className={showIce(w.iceMm) ? "wet" : "muted"}>{showIce(w.iceMm) ? f.precipitation(w.iceMm) : "—"}</td>
+              <td className={`col-ice ${showIce(w.iceMm) ? "wet" : "muted"}`}>{showIce(w.iceMm) ? f.precipitation(w.iceMm) : "—"}</td>
               <td className="muted">{w.gustKph != null ? f.windSpeed(w.gustKph) : "—"}</td>
             </tr>
           ))}

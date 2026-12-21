@@ -37,9 +37,14 @@ export function HeroCard({ current, today, warning, dark, headline, wear, f }: H
   if (current.pressureHpa != null) details.push(["Pressure", f.pressure(current.pressureHpa)]);
   if (current.visibilityKm != null) details.push(["Visibility", f.visibility(current.visibilityKm)]);
   if (current.precipitationMm != null && current.precipitationMm > 0) details.push(["Precipitation", f.precipitation(current.precipitationMm)]);
-  const source = current.source === "observation"
-    ? (current.stationName ? shortenStation(current.stationName) : "NWS observation")
-    : "Estimated from NWS forecast";
+  const weewx = current.source === "weewx";
+  // Contract /api/current: weewx results carry the configured station name; the badge is the
+  // app's green-dot "your station" marker (same color as the hazard LOW green, #4CAF7A).
+  const source = weewx
+    ? (current.stationName || "My WeeWX station")
+    : current.source === "observation"
+      ? (current.stationName ? shortenStation(current.stationName) : "NWS observation")
+      : "Estimated from NWS forecast";
 
   return (
     <div className="hero" style={{ backgroundImage: `linear-gradient(180deg, ${top}, ${bottom})` }}>
@@ -67,7 +72,7 @@ export function HeroCard({ current, today, warning, dark, headline, wear, f }: H
           {wear && <p className="hero-wear">Wear: {wear}</p>}
           <div className="hero-foot">
             <span className="source-badge" title={current.observedAt ? instant(current.observedAt, current.timeZone) : undefined}>
-              <span className="source-dot" aria-hidden="true" />
+              <span className={`source-dot ${weewx ? "weewx" : ""}`} aria-hidden="true" />
               {source}
               {current.observedAt ? ` · ${ago(new Date(current.observedAt).getTime())}` : ""}
             </span>

@@ -1,0 +1,1 @@
+Web app: browser notifications, your WeeWX station as a source, the app's outage/pipe/black-ice outlooks, a quieter aurora card, and a roomier rail. Mini itself is unchanged.

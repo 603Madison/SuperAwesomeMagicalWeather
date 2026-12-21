@@ -27,6 +27,11 @@ interface SettingsState {
   boldText: boolean;
   /** Settings › Theme color, the family palettes (Aurora is the family default; Brand is ours). */
   palette: PaletteId;
+  /**
+   * Settings › Home heating: HeatType ids (lib/hazards.ts). Feeds the outage/pipe prep wording
+   * exactly like the mobile HeatSources ("Your heat pump won't run without power…").
+   */
+  heating: string[];
   places: Place[];
   /** Nickname of the shown place; null until onboarding picks one. */
   active: string | null;
@@ -36,6 +41,7 @@ interface SettingsState {
   setTheme: (theme: "system" | "light" | "dark") => void;
   setBoldText: (bold: boolean) => void;
   setPalette: (palette: PaletteId) => void;
+  setHeating: (heating: string[]) => void;
   setRailCollapsed: (collapsed: boolean) => void;
   addPlace: (place: Omit<Place, "sort">) => boolean;
   renamePlace: (nickname: string, next: string) => void;
@@ -52,6 +58,7 @@ export const useSettings = create<SettingsState>()(
       theme: "system",
       boldText: false,
       palette: "aurora" as PaletteId,
+      heating: [] as string[],
       places: [],
       active: null,
       railCollapsed: false,
@@ -59,6 +66,7 @@ export const useSettings = create<SettingsState>()(
       setTheme: (theme) => set({ theme }),
       setBoldText: (boldText) => set({ boldText }),
       setPalette: (palette) => set({ palette }),
+      setHeating: (heating) => set({ heating }),
       setRailCollapsed: (railCollapsed) => set({ railCollapsed }),
       addPlace: (place) => {
         const state = get();

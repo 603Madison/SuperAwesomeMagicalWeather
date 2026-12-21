@@ -7,10 +7,13 @@ import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.header
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsChannel
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpMethod
+import io.ktor.http.charset
 import io.ktor.http.contentType
+import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -19,6 +22,9 @@ import java.util.concurrent.ConcurrentHashMap
 
 /** Thrown with the upstream's status so callers can react to, say, weather.gov's 404. */
 class HttpStatusException(val code: Int, val source: String) : Exception("$source answered HTTP $code")
+
+/** A raw (non-JSON) upstream answer: status, capped body, and the parsed Last-Modified header. */
+class RawResponse(val code: Int, val body: String, val lastModified: java.time.Instant?)
 
 /**
  * The one HTTP client for every upstream call, mirroring the mobile core's nws/NwsClient.kt:
@@ -47,7 +53,44 @@ class Upstream(private val timeoutMs: Long) : AutoCloseable {
         headers: Map<String, String> = emptyMap(),
     ): JsonElement = request("POST", url, body, accept, headers)
 
-    private suspend fun request(methodName: String, url: String, body: String?, accept: String?, headers: Map<String, String>): JsonElement {
+    /**
+     * Fetch a plain-text document (the WeeWX station's JSON/clientraw.txt/realtime.txt).
+     * The body is capped at [maxBytes] — a misconfigured URL pointing at some giant page must
+     * not balloon the heap — and any status is returned for the caller to interpret, since
+     * 401/403/404 are meaningful answers for a home station, not transport failures.
+     */
+    suspend fun getText(
+        url: String,
+        accept: String? = null,
+        headers: Map<String, String> = emptyMap(),
+        maxBytes: Long = MAX_TEXT_BYTES,
+    ): RawResponse {
+        val response = exchange("GET", url, null, accept, headers, retryOn5xx = false)
+        val code = response.status.value
+        // Error pages are noise: only a success has a body worth reading (the mobile client
+        // likewise treats non-2xx as "the station said no" and falls back to NWS).
+        val text = if (code in 200..299) readCapped(response, maxBytes) else ""
+        return RawResponse(code, text, lastModifiedOf(response))
+    }
+
+    /**
+     * A POST whose only interesting part is the status: the Web Push poke (docs/server-api.md).
+     * Never parses the body; 4xx and 5xx are returned, transport failures still throw.
+     */
+    suspend fun postForStatus(url: String, body: String, headers: Map<String, String> = emptyMap()): Int {
+        val response = exchange("POST", url, body, null, headers, retryOn5xx = false)
+        runCatching { readCapped(response, 16L * 1024) } // drain so the connection is reusable; the reply body is noise
+        return response.status.value
+    }
+
+    private suspend fun exchange(
+        methodName: String,
+        url: String,
+        body: String?,
+        accept: String?,
+        headers: Map<String, String>,
+        retryOn5xx: Boolean,
+    ): io.ktor.client.statement.HttpResponse {
         var attempt = 0
         while (true) {
             val response = try {
@@ -57,7 +100,7 @@ class Upstream(private val timeoutMs: Long) : AutoCloseable {
                     accept?.let { header("Accept", it) }
                     headers.forEach { (name, value) -> header(name, value) }
                     body?.let {
-                        contentType(ContentType.Application.Json)
+                        if (it.isNotEmpty()) contentType(ContentType.Application.Json)
                         setBody(it)
                     }
                 }
@@ -69,26 +112,60 @@ class Upstream(private val timeoutMs: Long) : AutoCloseable {
                 }
                 throw e
             }
-            val code = response.status.value
-            when {
-                code in 200..299 -> return try {
-                    LenientJson.parseToJsonElement(response.bodyAsText())
-                } catch (e: kotlinx.serialization.SerializationException) {
-                    // 200 with HTML/JSON error bodies happens when upstreams are unhappy.
-                    throw ApiError.upstream("The weather service sent an unreadable answer.")
-                }
-                // A 4xx is the upstream's answer (404 = outside coverage), not a failure of ours:
-                // hand the code to the caller to turn into the contract's error.
-                code in 400..499 -> throw HttpStatusException(code, "upstream")
+            if (retryOn5xx && attempt == 0 && response.status.value >= 500) {
                 // weather.gov's sporadic 5xx: one quick retry, exactly like the mobile client.
-                code >= 500 && attempt == 0 -> {
-                    attempt++
-                    delay(RETRY_DELAY_MS)
-                }
-                else -> throw ApiError.upstream("The weather service could not be reached.")
+                attempt++
+                delay(RETRY_DELAY_MS)
+            } else {
+                return response
             }
         }
     }
+
+    private suspend fun request(methodName: String, url: String, body: String?, accept: String?, headers: Map<String, String>): JsonElement {
+        val response = exchange(methodName, url, body, accept, headers, retryOn5xx = true)
+        val code = response.status.value
+        when {
+            code in 200..299 -> return try {
+                LenientJson.parseToJsonElement(response.bodyAsText())
+            } catch (e: kotlinx.serialization.SerializationException) {
+                // 200 with HTML/JSON error bodies happens when upstreams are unhappy.
+                throw ApiError.upstream("The weather service sent an unreadable answer.")
+            }
+            // A 4xx is the upstream's answer (404 = outside coverage), not a failure of ours:
+            // hand the code to the caller to turn into the contract's error.
+            code in 400..499 -> throw HttpStatusException(code, "upstream")
+            code >= 500 -> throw ApiError.upstream("The weather service could not be reached.")
+            else -> throw ApiError.upstream("The weather service sent an unexpected answer.")
+        }
+    }
+
+    /**
+     * A body capped at [maxBytes]: Ktor's own `bodyAsText` has no limit in this version, so the
+     * guard lives here (mobile caps the station fetch at 512 KB — a misconfigured URL must not
+     * balloon the heap). The charset comes from Content-Type, UTF-8 otherwise, like bodyAsText.
+     */
+    private suspend fun readCapped(response: io.ktor.client.statement.HttpResponse, maxBytes: Long): String {
+        val channel = response.bodyAsChannel()
+        val bytes = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        var total = 0L
+        while (true) {
+            val read = channel.readAvailable(buffer)
+            if (read <= 0) break
+            bytes.write(buffer, 0, read)
+            total += read
+            if (total > maxBytes) throw ApiError.upstream("The weather station sent a response that was too large.")
+        }
+        val charset = runCatching { response.contentType()?.charset() }.getOrNull() ?: Charsets.UTF_8
+        return String(bytes.toByteArray(), charset)
+    }
+
+    /** The HTTP-date from a Last-Modified header (clientraw.txt's only usable timestamp, mobile parity). */
+    private fun lastModifiedOf(response: io.ktor.client.statement.HttpResponse): java.time.Instant? =
+        response.headers[io.ktor.http.HttpHeaders.LastModified]?.let { header ->
+            runCatching { java.time.OffsetDateTime.parse(header, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toInstant() }.getOrNull()
+        }
 
     override fun close() = http.close()
 
@@ -96,6 +173,8 @@ class Upstream(private val timeoutMs: Long) : AutoCloseable {
         /** NWS-recommended User-Agent form: product/version (contact). */
         val USER_AGENT = "SuperAwesomeMagicalWeather/${Services.version} (https://github.com/603Madison/SuperAwesomeMagicalWeather)"
         const val NWS_ACCEPT = "application/geo+json"
+        /** The mobile WeeWX client's 512 KB response cap (core/.../weewx/WeeWxClient.kt). */
+        const val MAX_TEXT_BYTES = 512L * 1024
         private const val RETRY_DELAY_MS = 1_500L
     }
 }
