@@ -5,6 +5,18 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-26
+
+### Added
+- **The Storm card becomes a cockpit** (phone and web, same engine): when the next 36 hours total 5 in of snow, 0.5 in of rain, 0.1 in of ice, or gust any 40 mph, the card appears with the storm window, an hour-by-hour intensity strip (snow/rain/ice bars, gust ticks, now marker), big totals, a wind-persistence meter, and one-tap risk chips — **power outage**, **School & work** closure likelihood, **Stores & deliveries** likelihood, and **drive-ability** (Morning/Evening/Tonight: good → stay home), each expanding into the reasons behind it. Schools and stores are scored separately because they decide differently: a district rolls buses at a few inches while the supermarket waits for the lot to bury.
+- The web's 7-day rows and Outlook week board carry the same closure and drive bands.
+
+### Fixed
+- Near-freezing rain (1–2 °C) no longer rates the roads "fine"; a wind-run label that truncated at rail width gets its own row.
+
+### Under the hood
+The closure and drive models live once, in core, with golden test vectors that both the Kotlin and the web's TypeScript suites must reproduce — CI fails if the phone and the website ever disagree.
+
 ## [2.8.0] - 2026-12-21
 
 ### Added

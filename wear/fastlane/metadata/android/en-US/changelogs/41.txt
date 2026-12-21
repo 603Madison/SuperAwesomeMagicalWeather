@@ -1,0 +1,1 @@
+Web app: the storm cockpit (intensity strip, totals, wind persistence, outage/school/stores/drive chips). The watch app is unchanged.
