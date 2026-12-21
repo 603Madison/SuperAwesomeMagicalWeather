@@ -110,8 +110,10 @@ server: the same interface language as the apps — Lexend type, the brand
 palettes, the code-drawn weather icons, the sky-gradient hero — laid out for
 big screens: a place rail with ⌘K search, multi-column forecast grids, a
 full-bleed radar over a real basemap with future cast, split-view alerts,
-the app's power-outage, frozen-pipe and black-ice outlooks with prep steps,
-and shareable URLs. It speaks to the same NOAA/NWS, Open-Meteo, USGS, ACIS
+the storm cockpit with its outage/closure/drive-ability chips, the app's
+power-outage, frozen-pipe and black-ice outlooks with prep steps, the
+family's theme colors (Aurora, Violet, Ocean, Ember), and shareable URLs.
+It speaks to the same NOAA/NWS, Open-Meteo, USGS, ACIS
 and IEM sources as the apps, can prefer your own WeeWX station for current
 conditions, and needs no accounts: units, theme and saved places stay in
 your browser. Optional browser notifications (the one, opt-in thing the
@@ -155,7 +157,7 @@ Each card can be turned on or off in Settings. The last column is the default.
 | **Power outage risk** | A daily risk level for New England's tree-lined power lines, with prep steps when it's high | On |
 | **Frozen pipes** | Risk on nights at or below 20°F, with steps to protect your pipes | On |
 | **Black ice & frost** | Mornings with frost on windshields or black ice on the roads | On |
-| **Storm totals** | When a big storm is coming: snow, ice and rain totals, its timing and heaviest hours | On |
+| **Storm cockpit** | When a big storm is coming: the storm window, an hour-by-hour intensity strip, snow/rain/ice/gust totals, a wind-persistence meter, and one-tap risk chips — power outage, School & work and Stores & deliveries closure odds, and drive-ability for each commute, all with their reasons | On |
 | **Wildfire smoke** | Shows up only when smoke is forecast: how smoky, when, and what to do (NOAA HRRR) | On |
 | **Forecasters' notes (AI)** | The National Weather Service forecasters' discussion in plain words: what they expect, how confident they are and what could change | Off |
 | **Ask about the forecast (AI)** | Type a question ("Can I paint the deck Saturday?") and get an answer from your 48-hour and 7-day forecast | Off |
