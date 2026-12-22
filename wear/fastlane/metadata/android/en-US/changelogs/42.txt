@@ -1,0 +1,1 @@
+No changes to the watch app in this release (a fix for the flip-phone app on TCL phones).

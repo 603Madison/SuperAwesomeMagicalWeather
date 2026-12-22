@@ -5,6 +5,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.9.1] - 2026-12-22
+
+### Fixed
+- **Mini on TCL flip phones** (TCL Flip 2 / Dumbphone 2): the phone's own soft-key bar at the bottom showed as an empty black strip under Mini's soft keys. Mini now puts its labels in that bar and doesn't draw its own, so it looks like the phone's built-in apps and gets that space back. Other phones are unchanged.
+
 ## [2.9.0] - 2026-12-26
 
 ### Added

@@ -1,0 +1,1 @@
+Fixes Mini on TCL flip phones: its soft-key labels now go in the phone's own bottom bar, which was showing as a black strip. No other changes.

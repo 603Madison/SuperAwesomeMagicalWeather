@@ -37,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -278,9 +279,17 @@ fun TopBar(title: String, subtitle: String?) {
     }
 }
 
-/** The labels for the left soft key, OK and the right soft key, as on any flip phone. Tappable too. */
+/** The labels for the left soft key, OK and the right soft key, as on any flip phone. Tappable too.
+ *  On TCL feature phones they go in the phone's own soft-key bar instead. */
 @Composable
 fun SoftKeyBar(keys: ScreenKeys, onBack: () -> Unit) {
+    // On TCL feature phones the labels go in the phone's own soft-key bar (TclMenuBar).
+    val activity = LocalContext.current.findActivity()
+    val tcl = remember(activity) { activity != null && TclMenuBar.has(activity) }
+    if (tcl) {
+        SideEffect { TclMenuBar.label(activity!!, keys.left?.label.orEmpty(), keys.center.orEmpty(), keys.right) }
+        return
+    }
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().background(colors.surfaceContainer)) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.outlineVariant))

@@ -1,0 +1,1 @@
+TCL flip phones (TCL Flip 2 / Dumbphone 2): the soft-key labels now go in the phone's own bottom bar instead of a black strip under Mini's, so Mini looks like the built-in apps and gets that space back. Other phones are unchanged.
