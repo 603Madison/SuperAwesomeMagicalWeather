@@ -10,6 +10,8 @@ import com.weather.server.OpenMeteo
 import com.weather.server.Params
 import com.weather.server.Period
 import com.weather.server.Services
+import com.weather.server.TextAmounts
+import com.weather.server.Units
 import com.weather.server.fraction
 import com.weather.server.localWallTime
 import com.weather.server.round
@@ -154,6 +156,11 @@ internal fun MergedDay.toDailyEntry(hourly: List<Period>, grid: NwsGridData?, zo
     // mobile 7-day expander); the grid covers all seven days while periods stop at 36 h,
     // so humidity samples both sources and only samples that exist produce a range.
     val inDay = hourly.filter { !it.start.toInstant().isBefore(from) && it.start.toInstant().isBefore(to) }
+    // Grid numbers win; the period prose fills what the grid leaves null or zeroed (TextAmounts).
+    val text = TextAmounts.parse(day?.detailedForecast, night?.detailedForecast)
+    val gridPrecip = grid?.precipitation?.sum(from, to)
+    val gridSnow = grid?.snow?.sum(from, to)
+    val gridIce = grid?.ice?.sum(from, to)
     return DailyEntry(
         date = date.toString(),
         sunrise = sunrise,
@@ -161,10 +168,10 @@ internal fun MergedDay.toDailyEntry(hourly: List<Period>, grid: NwsGridData?, zo
         highC = round(day?.temperatureC, 1),
         lowC = round(night?.temperatureC, 1),
         pop = listOfNotNull(day?.precipitationChance, night?.precipitationChance).maxOrNull(),
-        precipMm = grid?.precipitation?.sum(from, to)?.let { round(it, 2) },
-        snowCm = grid?.snow?.sum(from, to)?.let { round(it / 10.0, 1) },
-        iceMm = grid?.ice?.sum(from, to)?.let { round(it, 2) },
-        maxGustKph = round(grid?.windGust?.max(from, to), 1),
+        precipMm = pick(gridPrecip, text.rainIn?.let { Units.inchesToMm(it) })?.let { round(it, 2) },
+        snowCm = pick(gridSnow, text.snowIn?.let { Units.inchesToMm(it) })?.let { round(it / 10.0, 1) },
+        iceMm = pick(gridIce, text.iceIn?.let { Units.inchesToMm(it) })?.let { round(it, 2) },
+        maxGustKph = round(grid?.windGust?.max(from, to) ?: text.gustMph?.let { Units.mphToKph(it) }, 1),
         // Contract: sustained max, hourly periods when they cover the day, else the day/night winds.
         windMaxKph = round(
             inDay.mapNotNull { it.windKph }.maxOrNull() ?: listOfNotNull(day?.windKph, night?.windKph).maxOrNull(),
@@ -181,6 +188,18 @@ internal fun MergedDay.toDailyEntry(hourly: List<Period>, grid: NwsGridData?, zo
     )
 }
 
+/**
+ * Grid numbers win when present. A null grid series (no data) defers to the prose, and an
+ * explicit zero defers to the prose when the prose states an amount (the Barrington case:
+ * a grid all-zero qPF against "1 and 2 inches possible"); a zero with no prose stays zero,
+ * which is itself the answer ("no ice accumulation").
+ */
+internal fun pick(gridValue: Double?, textValue: Double?): Double? = when {
+    gridValue == null -> textValue
+    gridValue == 0.0 && textValue != null && textValue > 0.0 -> textValue
+    else -> gridValue
+}
+
 /** The contract's [low, high] pair for a day, or null when nothing was sampled. */
 internal fun rangeOf(samples: List<Double>): List<Double>? =
     samples.minOrNull()?.let { low -> listOf(low, samples.maxOrNull() ?: low) }
@@ -189,14 +208,17 @@ private fun Period.toPart(grid: NwsGridData?): DayPart {
     val t = start.toInstant()
     val until = (end ?: start.plusHours(12)).toInstant()
     val gust = grid?.windGust?.max(t, until)
+    val gridPrecip = grid?.precipitation?.sum(t, until)
+    val text = TextAmounts.parse(detailedForecast)
     return DayPart(
         text = shortForecast,
         icon = icon,
         condition = condition.slug,
         windSpeedKph = round(windKph, 1),
         // Same rule as the hourly entries: a gust below the wind is a reporting slip (mobile does).
-        windGustKph = gust?.let { round(it.coerceAtLeast(windKph ?: 0.0), 1) },
+        windGustKph = (gust ?: text.gustMph?.let { Units.mphToKph(it) })
+            ?.let { round(it.coerceAtLeast(windKph ?: 0.0), 1) },
         windDirection = toInt(NwsApi.windDirectionDegrees(windDirection)),
-        precipMm = grid?.precipitation?.sum(t, until)?.let { round(it, 2) },
+        precipMm = pick(gridPrecip, text.rainIn?.let { Units.inchesToMm(it) })?.let { round(it, 2) },
     )
 }

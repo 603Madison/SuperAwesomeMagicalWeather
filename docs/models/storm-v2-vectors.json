@@ -1,5 +1,5 @@
 {
-    "modelVersion": "2",
+    "modelVersion": "3",
     "comment": "Golden inputs/outputs for closures + drive-ability + flood risk (issue #26 and the flood chip). core StormV2VectorsTest and web/test/storm-v2.test.mjs both assert against this file; regenerate deliberately with -Psamw.genVectors=true.",
     "closures": [
         {
@@ -832,6 +832,111 @@
                 "factors": [
                     "ANTECEDENT",
                     "RIVER_RISING"
+                ]
+            }
+        }
+    ],
+    "outage": [
+        {
+            "name": "seacoast gusts only, bare December",
+            "input": {
+                "dayDate": "2026-12-24",
+                "gustKph": 64.4,
+                "windKph": 32.2,
+                "rainMm": 0.0,
+                "snowMm": 0.0,
+                "iceMm": 0.0,
+                "thunder": 0
+            },
+            "expect": {
+                "level": "ELEVATED",
+                "score": 21,
+                "factors": [
+                    "GUSTS",
+                    "LEAVES_OFF"
+                ]
+            }
+        },
+        {
+            "name": "55 mph gusts, nothing else, bare",
+            "input": {
+                "dayDate": "2026-12-26",
+                "gustKph": 88.5,
+                "windKph": 56.3,
+                "rainMm": 0.0,
+                "snowMm": 0.0,
+                "iceMm": 0.0,
+                "thunder": 0
+            },
+            "expect": {
+                "level": "HIGH",
+                "score": 66,
+                "factors": [
+                    "GUSTS",
+                    "SUSTAINED_WIND",
+                    "LEAVES_OFF"
+                ]
+            }
+        },
+        {
+            "name": "gusts plus two inches of rain",
+            "input": {
+                "dayDate": "2026-12-26",
+                "gustKph": 72.4,
+                "windKph": null,
+                "rainMm": 50.8,
+                "snowMm": 0.0,
+                "iceMm": 0.0,
+                "thunder": 0
+            },
+            "expect": {
+                "level": "ELEVATED",
+                "score": 42,
+                "factors": [
+                    "GUSTS",
+                    "SATURATED_GROUND",
+                    "LEAVES_OFF"
+                ]
+            }
+        },
+        {
+            "name": "ice storm with wind keeps its ceiling",
+            "input": {
+                "dayDate": "2027-01-08",
+                "gustKph": 64.4,
+                "windKph": null,
+                "rainMm": 0.0,
+                "snowMm": 0.0,
+                "iceMm": 12.7,
+                "thunder": 0
+            },
+            "expect": {
+                "level": "VERY_HIGH",
+                "score": 85,
+                "factors": [
+                    "ICE",
+                    "GUSTS",
+                    "LEAVES_OFF"
+                ]
+            }
+        },
+        {
+            "name": "leaf-on October gusts",
+            "input": {
+                "dayDate": "2027-10-01",
+                "gustKph": 88.5,
+                "windKph": null,
+                "rainMm": 0.0,
+                "snowMm": 0.0,
+                "iceMm": 0.0,
+                "thunder": 0
+            },
+            "expect": {
+                "level": "VERY_HIGH",
+                "score": 86,
+                "factors": [
+                    "GUSTS",
+                    "LEAVES_ON"
                 ]
             }
         }

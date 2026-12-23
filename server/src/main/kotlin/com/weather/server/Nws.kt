@@ -186,6 +186,8 @@ class Period(
     val icon: IconOut?,
     val iconIsDay: Boolean,
     val shortForecast: String?,
+    /** The forecast prose; the mobile NwsParsers keeps it as dayDetail/nightDetail for amount fallback. */
+    val detailedForecast: String? = null,
     val precipitationChance: Int?,
     val windKph: Double?,
     val windDirection: String?,
@@ -408,6 +410,7 @@ object NwsApi {
                 icon = icon?.icon,
                 iconIsDay = icon?.icon?.isDay ?: isDay,
                 shortForecast = short,
+                detailedForecast = o.str("detailedForecast"),
                 precipitationChance = o.quant("probabilityOfPrecipitation")?.value?.toInt(),
                 windKph = windKph,
                 windDirection = o.str("windDirection"),

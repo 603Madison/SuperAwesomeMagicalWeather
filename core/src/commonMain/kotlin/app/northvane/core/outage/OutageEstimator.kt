@@ -123,7 +123,20 @@ object OutageEstimator {
         }
 
         val scores = factors.map { it.second }.sortedDescending()
-        val total = ((scores.firstOrNull() ?: 0.0) + 0.3 * scores.drop(1).sum()).coerceIn(0.0, 100.0).roundToInt()
+        var total = ((scores.firstOrNull() ?: 0.0) + 0.3 * scores.drop(1).sum()).coerceIn(0.0, 100.0).roundToInt()
+        // Wind alone (plus explanatory notes) never tops out "very high" on this grid: bare
+        // winter nor'easters routinely hit 50 mph on the seacoast without bringing lines down
+        // the way an ice storm does. VERY_HIGH needs one physical co-factor alongside wind —
+        // ice, snow, thunder, saturated ground, heat, or an alert. (Owner request, 2026-12-23,
+        // after Portsmouth read VERY_HIGH on gusts-only Thursday; the web's hazards.ts mirrors.)
+        val windKinds = setOf(Kind.GUSTS, Kind.SUSTAINED_WIND)
+        val onlyWind = factors.isNotEmpty() && factors.all { it.first.kind in windKinds }
+        if (onlyWind && total >= 70) total = 69
+        // Bare trees (the leaves-off season the estimator already models) shed gust damage too:
+        // a mild seasonal trim on wind-driven scores, so 40 mph January gusts sit at ELEVATED.
+        if (leaves < 0.2 && factors.any { it.first.kind in windKinds }) {
+            total = (total * 0.85).roundToInt()
+        }
         val level = when {
             total >= 70 -> OutageLevel.VERY_HIGH
             total >= 45 -> OutageLevel.HIGH

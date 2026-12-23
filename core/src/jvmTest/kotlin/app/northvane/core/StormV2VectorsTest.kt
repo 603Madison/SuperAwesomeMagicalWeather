@@ -138,6 +138,26 @@ class StormV2VectorsTest {
         FloodCase("river climbing past a metre", 8.0, 2.0, weekMm = listOf(12.0, 10.0, 14.0, 8.0, 10.0, 12.0, 9.0), riverChange6hM = 0.9),
     )
 
+    /** Outage scenarios: the wind-only ceiling and the bare-season trim (owner tuning request). */
+    private data class OutageCase(
+        val name: String,
+        val dayDate: String,
+        val gustKph: Double?,
+        val windKph: Double? = null,
+        val rainMm: Double = 0.0,
+        val snowMm: Double = 0.0,
+        val iceMm: Double = 0.0,
+        val thunder: Int = 0,
+    )
+
+    private val outageCases = listOf(
+        OutageCase("seacoast gusts only, bare December", "2026-12-24", 64.4, windKph = 32.2), // 40/20 mph
+        OutageCase("55 mph gusts, nothing else, bare", "2026-12-26", 88.5, windKph = 56.3),
+        OutageCase("gusts plus two inches of rain", "2026-12-26", 72.4, rainMm = 50.8),
+        OutageCase("ice storm with wind keeps its ceiling", "2027-01-08", 64.4, iceMm = 12.7),
+        OutageCase("leaf-on October gusts", "2027-10-01", 88.5),
+    )
+
     @Test
     fun verifyAgainstTheCommittedVectors() {
         if (System.getProperty("samw.genVectors") == "true") return // same run wrote them
@@ -161,13 +181,19 @@ class StormV2VectorsTest {
             assertEquals(computeFlood(floodCase), element.jsonObject["expect"]!!.jsonObject,
                 "${floodCase.name}: flood model moved off its golden numbers")
         }
+        val outages = root["outage"]!!.jsonArray
+        assertEquals(outageCases.size, outages.size, "outage case set changed: regenerate the vectors")
+        for ((outageCase, element) in outageCases.zip(outages)) {
+            assertEquals(computeOutage(outageCase), element.jsonObject["expect"]!!.jsonObject,
+                "${outageCase.name}: outage estimator moved off its golden numbers")
+        }
     }
 
     @Test
     fun generateWhenAsked() {
         if (System.getProperty("samw.genVectors") != "true") return
         val root = buildJsonObject {
-            put("modelVersion", "2")
+            put("modelVersion", "3")
             put("comment", "Golden inputs/outputs for closures + drive-ability + flood risk (issue #26 and the flood chip). " +
                 "core StormV2VectorsTest and web/test/storm-v2.test.mjs both assert against this " +
                 "file; regenerate deliberately with -Psamw.genVectors=true.")
@@ -192,6 +218,21 @@ class StormV2VectorsTest {
                     put("expect", computeFlood(f))
                 })
             }
+            putJsonArray("outage") {
+                for (o in outageCases) add(buildJsonObject {
+                    put("name", o.name)
+                    put("input", buildJsonObject {
+                        put("dayDate", o.dayDate)
+                        put("gustKph", if (o.gustKph == null) JsonNull else JsonPrimitive(o.gustKph))
+                        put("windKph", if (o.windKph == null) JsonNull else JsonPrimitive(o.windKph))
+                        put("rainMm", o.rainMm)
+                        put("snowMm", o.snowMm)
+                        put("iceMm", o.iceMm)
+                        put("thunder", o.thunder)
+                    })
+                    put("expect", computeOutage(o))
+                })
+            }
         }
         java.io.File("../docs/models").mkdirs()
         java.io.File("../docs/models/storm-v2-vectors.json").writeText(
@@ -202,6 +243,18 @@ class StormV2VectorsTest {
     }
 
     /** Both models over one scenario: the numbers that become golden. */
+    private fun computeOutage(o: OutageCase): JsonObject {
+        val day = DailyForecast(LocalDate.parse(o.dayDate), "place", 2.0, -4.0, WeatherCondition.WINDY, true, "Windy", 60,
+            gustMaxKph = o.gustKph, windMaxKph = o.windKph, precipitationMm = o.rainMm.takeIf { it > 0.0 },
+            snowMm = o.snowMm.takeIf { it > 0.0 }, iceMm = o.iceMm.takeIf { it > 0.0 }, thunderChance = o.thunder.takeIf { it > 0 })
+        val risk = app.northvane.core.outage.OutageEstimator.estimate(day, emptyList(), zone)
+        return buildJsonObject {
+            put("level", risk.level.name)
+            put("score", risk.score)
+            putJsonArray("factors") { risk.factors.forEach { add(JsonPrimitive(it.kind.name)) } }
+        }
+    }
+
     private fun computeFlood(c: FloodCase): JsonObject {
         val dayDate = LocalDate.parse("2026-12-09")
         val day = DailyForecast(dayDate, "place", null, null, WeatherCondition.RAIN, true, "Rain", 90,
