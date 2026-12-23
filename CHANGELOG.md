@@ -5,6 +5,20 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-23
+
+### Added
+- **Flood risk joins the cockpit chips** (phone and web): issued NWS flood products first, then the day's rain total, its heaviest hour, how full last week's ground already is, frozen-ground runoff, and a nearby gauge climbing fast. Same four rungs and colors as the outage tracker, same rule — quiet weeks show nothing — and the web's port must reproduce the core model's golden vectors before CI goes green.
+- **Radar satellite underlay on the web**: a Satellite pill turns on NOAA's GOES imagery (visible by day, infrared at night, like the phone's AUTO), over the basemap and under the rain.
+- **The phone's themes, on the web**: Brand, Harbor, Evergreen, Maple, Lupine, Aurora and Driftwood, plus the two dynamic ones — Live sky, which takes its palette from the current conditions, and Temperature, which lerps through the app's own colour stops. Settings › Theme color now shows both rows: the app's themes, then the web family's.
+- Settings › About links the F-Droid repository (one-tap, fingerprint included) and the latest APK, for anyone reading the site on their phone.
+
+### Changed
+- The web's tonight notification now has to earn its keep: it arrives only when there's something to do — frost, pipes, black ice, an overnight storm, aurora overhead — and stays silent on ordinary evenings.
+
+### Fixed
+- Radar player: the Past/Future labels no longer clip beside the new Satellite pill, and the dBZ legend moved to the top-left corner so it stops sharing space with the controls.
+
 ## [2.9.1] - 2026-12-22
 
 ### Fixed
