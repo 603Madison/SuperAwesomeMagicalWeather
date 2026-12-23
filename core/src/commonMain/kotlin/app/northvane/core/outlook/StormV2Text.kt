@@ -98,4 +98,58 @@ object StormV2Text {
         FloodFactor.Kind.FROZEN_RUNOFF -> "frozen ground shedding rain instead of soaking it in"
         FloodFactor.Kind.RIVER_RISING -> "the nearby river climbing fast"
     }
+
+    /**
+     * Value-embedded reason lines for the day-expander panels, phrased like OutlookText.tip's
+     * outage reasons ("Gusts to 44 mph") so every risk panel on the card reads alike.
+     * Unit convention across the v2 models: snow factors carry CENTIMETRES of depth, rain/ice
+     * millimetres, heights metres, speeds km/h, temperatures °C.
+     */
+    fun describeFlood(factor: FloodFactor, f: app.northvane.core.util.UnitFormatter): String = when (factor.kind) {
+        FloodFactor.Kind.ALERT -> factor.detail ?: "a flood product is issued for the area"
+        FloodFactor.Kind.RAIN_TOTAL -> "${f.precipitation(factor.value)} of rain for the day"
+        FloodFactor.Kind.RAIN_RATE -> "${f.precipitation(factor.value)} an hour, past what drains can take"
+        FloodFactor.Kind.ANTECEDENT -> "last week's ${f.precipitation(factor.value)} filled the ground"
+        FloodFactor.Kind.FROZEN_RUNOFF -> "frozen ground sheds the rain instead of soaking it in"
+        FloodFactor.Kind.RIVER_RISING -> "the river rose ${f.height(factor.value)} in six hours"
+    }
+
+    fun describeClosure(factor: ClosureFactor, f: app.northvane.core.util.UnitFormatter): String = when (factor.kind) {
+        ClosureFactor.Kind.SNOW_BY_COMMUTE -> "${f.snow(cmToMm(factor.value))} on the roads by the morning commute"
+        ClosureFactor.Kind.SNOW_IN_COMMUTE -> "${f.snow(cmToMm(factor.value))} falling during the commute"
+        ClosureFactor.Kind.BLACK_ICE -> "black ice likely on untreated roads"
+        ClosureFactor.Kind.ICE -> "${f.precipitation(factor.value)} of ice glazing the roads"
+        ClosureFactor.Kind.COMMUTE_TEMP ->
+            if ((factor.value ?: 0.0) <= -18.0) "bitter cold on the commute (${f.temperature(factor.value)})"
+            else "a thawing commute (${f.temperature(factor.value)})"
+        ClosureFactor.Kind.OVERNIGHT_PEAK -> "storm peaking while the plow queue builds"
+        ClosureFactor.Kind.EARLY_END -> "storm finishing before dawn gives roads a head start"
+        ClosureFactor.Kind.WIND -> "wind to ${f.windSpeed(factor.value)} slowing bus runs"
+        ClosureFactor.Kind.STORES_SNOW -> "${f.snow(cmToMm(factor.value))} of snow in the lots"
+        ClosureFactor.Kind.BACK_TO_BACK -> "back-to-back storm days: lots never fully cleared"
+        ClosureFactor.Kind.OUTAGE -> "a likely power outage keeps staff and registers home"
+    }
+
+    /** Short rungs for panel TITLES ("Morning drive: Poor"); the sentence goes in the body. */
+    fun driveRung(level: DriveLevel) = when (level) {
+        DriveLevel.GOOD -> "Good"
+        DriveLevel.WATCH -> "Watch"
+        DriveLevel.CAUTION -> "Caution"
+        DriveLevel.POOR -> "Poor"
+        DriveLevel.STAY_HOME -> "Stay home"
+    }
+
+    fun describeDrive(reason: DriveReason, f: app.northvane.core.util.UnitFormatter): String = when (reason.kind) {
+        DriveReason.Kind.ICE_ON_ROAD -> "${f.precipitation(reason.value)} of ice on the road"
+        DriveReason.Kind.SNOW_COVERED -> "${f.snow(cmToMm(reason.value))} of snow on the roads"
+        DriveReason.Kind.SNOW_FALLING -> "snow falling, about ${f.snow(cmToMm(reason.value))} an hour"
+        DriveReason.Kind.HEAVY_RATE -> "snow at ${f.snow(cmToMm(reason.value))} an hour, faster than plows"
+        DriveReason.Kind.SLUSH -> "slush, ${f.temperature(reason.value)} air"
+        DriveReason.Kind.FREEZE_AFTER_RAIN -> "wet roads freezing, ${f.temperature(reason.value)}"
+        DriveReason.Kind.BLOWING_SNOW -> "wind blowing snow, gusts ${f.windSpeed(reason.value)}"
+        DriveReason.Kind.DEEP_RECENT_SNOW -> "${f.snow(cmToMm(reason.value))} on the ground with more coming"
+        DriveReason.Kind.WET -> "wet roads"
+    }
+
+    private fun cmToMm(cm: Double?) = cm?.let { it * 10.0 }
 }

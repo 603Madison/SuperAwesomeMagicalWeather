@@ -11,7 +11,7 @@ import { floodVisible } from "../../lib/flood";
 import { driveRank, worstLevel } from "../../lib/drive";
 import {
   CLOSURE_SCHOOL_TITLE, CLOSURE_STORES_TITLE, STORM_TRIGGER_TITLE, closureWhy, driveVerdict,
-  driveWindow, driveWhy, floodLevel, floodWhy, gustRun, schoolBand, stormWindow, storesBand,
+  driveRung, driveWindow, driveWhy, floodLevel, floodWhy, gustRun, schoolBand, stormWindow, storesBand,
 } from "../../lib/stormtext";
 import { CLOSURE_BAND_COLORS, DRIVE_COLORS, STORM_ICON_COLORS } from "../../lib/theme";
 import { describeOutageFactor, OUTAGE_COLORS, OUTAGE_LABELS } from "../../lib/hazards";
@@ -302,8 +302,7 @@ export function Storm2Panels({ bundle, f }: { bundle: Storm2Day; f: Formatter })
           <div className="hazard-head">
             <Wave color={OUTAGE_COLORS[flood.level]} />
             <span style={{ color: OUTAGE_COLORS[flood.level] }}>
-              Flood risk: {floodLevel(flood.level)}
-              {flood.alertEvent ? ` — ${flood.alertEvent}` : ""}
+              Flood risk: {OUTAGE_LABELS[flood.level]}
             </span>
             <span className="hazard-score">{flood.score}</span>
           </div>
@@ -317,11 +316,11 @@ export function Storm2Panels({ bundle, f }: { bundle: Storm2Day; f: Formatter })
           <div className="hazard-head">
             <Wheel color={DRIVE_COLORS[drive.level]} />
             <span style={{ color: DRIVE_COLORS[drive.level] }}>
-              {driveWindow(drive.name)}: {driveVerdict(drive.level)}
+              {driveWindow(drive.name)}: {driveRung(drive.level)}
               {drive.worstAt ? ` — around ${clock(drive.worstAt)}` : ""}
             </span>
           </div>
-          <p className="muted hazard-summary">{driveWhy(drive, f).join(" · ")}</p>
+          <p className="muted hazard-summary">{[driveVerdict(drive.level), ...driveWhy(drive, f)].join(" · ")}</p>
         </div>
       )}
     </div>

@@ -29,7 +29,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -569,26 +571,116 @@ internal fun describeFlood(factor: FloodFactor, f: UnitFormatter): String {
     return if (value == null) reason else "$value — $reason"
 }
 
-/** The 7-day expander's storm-v2 rows (issue #26): the morning's doors and roads, compact. */
+/** One morning-expander risk panel: the shell data rendered by ForecastSections.RiskPanel. */
+internal class MorningPanel(val color: Color, val icon: @Composable () -> Unit, val title: String, val body: String)
+
+/**
+ * The 7-day expander's storm-v2 rows (issue #26): the morning's doors, roads and water. One
+ * design (owner request 2026-12-23): every row is the same RiskPanel the power-outage card
+ * uses — tinted surface, colored icon+title, dot-joined value-embedded reasons from
+ * StormV2Text — so flood no longer reads as a bare bullet beside a proper card.
+ */
 @Composable
-internal fun MorningV2Rows(morning: MorningV2?) {
+internal fun MorningV2Rows(morning: MorningV2?, f: UnitFormatter) {
     morning ?: return
-    val rows = buildList {
-        // The flood dot leads the row, as the chip leads the doors behind the outage; it is only
-        // ever set under the chip's rule (StormV2.floodVisible), so quiet weeks show nothing.
-        morning.flood?.let { add(("Flood risk" to StormV2Text.floodLevel(it.level)) to outageColor(it.level)) }
-        morning.school?.let { add((StormV2Text.CLOSURE_SCHOOL_TITLE to StormV2Text.schoolBand(it.band)) to closureColor(it.band)) }
-        morning.stores?.let { add((StormV2Text.CLOSURE_STORES_TITLE to StormV2Text.storesBand(it.band)) to closureColor(it.band)) }
-        morning.drive?.let { add((StormV2Text.driveWindow(it.name) to StormV2Text.driveVerdict(it.level)) to driveColor(it.level)) }
-    }
-    if (rows.isEmpty()) return
-    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        rows.forEach { (pair, color) ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(8.dp).clip(CircleShape).background(color))
-                Spacer(Modifier.width(8.dp))
-                Text("${pair.first}: ${pair.second}", style = MaterialTheme.typography.bodyMedium)
-            }
+    val panels = buildList<MorningPanel> {
+        morning.flood?.let { risk ->
+            val color = outageColor(risk.level) // same four-rung ladder and colors as the outage card
+            add(MorningPanel(color, { WaveGlyph(color, Modifier.size(16.dp)) }, "Flood risk: ${risk.level.label}",
+                risk.factors.take(4).map { StormV2Text.describeFlood(it, f) }.joinToString(" · ")))
         }
+        morning.school?.let { tier ->
+            val color = closureColor(tier.band)
+            add(MorningPanel(color, { HouseGlyph(color, Modifier.size(16.dp)) }, "${StormV2Text.CLOSURE_SCHOOL_TITLE}: ${StormV2Text.schoolBand(tier.band)}",
+                tier.factors.take(3).map { StormV2Text.describeClosure(it, f) }.joinToString(" · ")))
+        }
+        morning.stores?.let { tier ->
+            val color = closureColor(tier.band)
+            add(MorningPanel(color, { CartGlyph(color, Modifier.size(16.dp)) }, "${StormV2Text.CLOSURE_STORES_TITLE}: ${StormV2Text.storesBand(tier.band)}",
+                tier.factors.take(3).map { StormV2Text.describeClosure(it, f) }.joinToString(" · ")))
+        }
+        morning.drive?.let { window ->
+            val color = driveColor(window.level)
+            val reasons = window.reasons.take(3).map { StormV2Text.describeDrive(it, f) }
+            val body = (listOf(StormV2Text.driveVerdict(window.level)) + reasons).joinToString(" · ")
+            add(MorningPanel(color, { WheelGlyph(color, Modifier.size(16.dp)) }, "${StormV2Text.driveWindow(window.name)}: ${StormV2Text.driveRung(window.level)}", body))
+        }
+    }
+    if (panels.isEmpty()) return
+    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        panels.forEach { RiskPanel(it.color, it.icon, it.title, it.body) }
+    }
+}
+
+/** Two swell strokes: the flood/water glyph, ui/WeatherIcon's mist-line idiom in blue. */
+@Composable
+internal fun WaveGlyph(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val stroke = strokeWidthPx(w)
+        val path = androidx.compose.ui.graphics.Path()
+        val trough = center.y + stroke / 2
+        path.moveTo(0f, trough)
+        path.cubicTo(w * 0.25f, trough - w * 0.22f, w * 0.35f, trough - w * 0.22f, w * 0.5f, trough)
+        path.cubicTo(w * 0.65f, trough + w * 0.10f, w * 0.80f, trough + w * 0.10f, w, trough)
+        drawPath(path, color, style = Stroke(width = stroke))
+        val crest = center.y - w * 0.18f
+        val upper = androidx.compose.ui.graphics.Path()
+        upper.moveTo(w * 0.15f, crest)
+        upper.cubicTo(w * 0.35f, crest - w * 0.20f, w * 0.60f, crest - w * 0.20f, w * 0.85f, crest)
+        drawPath(upper, color, style = Stroke(width = stroke))
+    }
+}
+
+private fun strokeWidthPx(w: Float) = (w * 0.09f).coerceAtLeast(1.5f)
+
+/** A gable-roof house: schools and offices. */
+@Composable
+internal fun HouseGlyph(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        drawLine(color, androidx.compose.ui.geometry.Offset(w * 0.08f, size.height * 0.62f),
+            androidx.compose.ui.geometry.Offset(w * 0.92f, size.height * 0.62f), strokeWidthPx(w))
+        drawLine(color, androidx.compose.ui.geometry.Offset(w * 0.08f, size.height * 0.62f),
+            androidx.compose.ui.geometry.Offset(w * 0.08f, size.height * 0.95f), strokeWidthPx(w))
+        drawLine(color, androidx.compose.ui.geometry.Offset(w * 0.92f, size.height * 0.62f),
+            androidx.compose.ui.geometry.Offset(w * 0.92f, size.height * 0.95f), strokeWidthPx(w))
+        drawLine(color, androidx.compose.ui.geometry.Offset(w * 0.05f, size.height * 0.60f),
+            androidx.compose.ui.geometry.Offset(w * 0.50f, size.height * 0.15f), strokeWidthPx(w))
+        drawLine(color, androidx.compose.ui.geometry.Offset(w * 0.50f, size.height * 0.15f),
+            androidx.compose.ui.geometry.Offset(w * 0.95f, size.height * 0.60f), strokeWidthPx(w))
+    }
+}
+
+/** A basket with two wheels: stores and deliveries. */
+@Composable
+internal fun CartGlyph(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val s = strokeWidthPx(w)
+        drawLine(color, androidx.compose.ui.geometry.Offset(w * 0.10f, size.height * 0.25f),
+            androidx.compose.ui.geometry.Offset(w * 0.30f, size.height * 0.25f), s)
+        val basket = androidx.compose.ui.graphics.Path()
+        basket.moveTo(w * 0.22f, size.height * 0.40f)
+        basket.lineTo(w * 0.90f, size.height * 0.40f)
+        basket.lineTo(w * 0.78f, size.height * 0.78f)
+        basket.lineTo(w * 0.34f, size.height * 0.78f)
+        basket.close()
+        drawPath(basket, color, style = Stroke(width = s))
+        drawCircle(color, radius = w * 0.08f, center = androidx.compose.ui.geometry.Offset(w * 0.42f, size.height * 0.92f))
+        drawCircle(color, radius = w * 0.08f, center = androidx.compose.ui.geometry.Offset(w * 0.72f, size.height * 0.92f))
+    }
+}
+
+/** A steering wheel: drive-ability. */
+@Composable
+internal fun WheelGlyph(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val s = strokeWidthPx(w)
+        drawCircle(color, radius = w * 0.42f, center = center, style = Stroke(width = s))
+        drawLine(color, androidx.compose.ui.geometry.Offset(center.x - w * 0.42f, center.y),
+            androidx.compose.ui.geometry.Offset(center.x + w * 0.42f, center.y), s)
+        drawLine(color, center, androidx.compose.ui.geometry.Offset(center.x, center.y + w * 0.42f), s)
     }
 }

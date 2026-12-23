@@ -5,6 +5,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.11.1] - 2026-12-23
+
+### Changed
+- **One risk-panel design on both platforms** (owner request): in the phone's 7-day day-expansion, the flood row became the same tinted card the power-outage risk uses — colored icon, "Flood risk: High" style title, reasons with their amounts woven in ("2.00 in of rain for the day · frozen ground sheds the rain instead of soaking it in") — and the school/work, stores and drive rows share it too. The web matches: same titles, same value-embedded sentences, no more double-colon headers or "(value)" parentheses.
+
 ## [2.11.0] - 2026-12-23
 
 ### Added

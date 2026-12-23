@@ -321,7 +321,7 @@ internal fun DailySection(
                             Spacer(Modifier.height(8.dp))
                             PipePanel(it, f, heatTypes)
                         }
-                        MorningV2Rows(mornings[day.date])
+                        MorningV2Rows(mornings[day.date], f)
                     }
                 }
                 if (index < days.lastIndex) {
@@ -400,6 +400,35 @@ internal fun describe(factor: OutageFactor, f: UnitFormatter): String = when (fa
     OutageFactor.Kind.THUNDER -> "Thunderstorms (${factor.value?.roundToInt()}% chance)"
     OutageFactor.Kind.HEAT -> "Heat (high ${f.temperature(factor.value)})"
     OutageFactor.Kind.ALERT -> factor.detail ?: "NWS alert"
+}
+
+/**
+ * The uniform risk panel shell (owner design request 2026-12-23): same rounded tinted surface,
+ * colored icon+title row and dot-joined body as the power-outage card, so flood, closures and
+ * drive-ability all read as one family in the 7-day expander. OutagePanel keeps its own copy
+ * because of its tap-to-expand prep list.
+ */
+@Composable
+internal fun RiskPanel(color: Color, icon: @Composable () -> Unit, title: String, body: String) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = color.copy(alpha = 0.12f),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                icon()
+                Spacer(Modifier.width(6.dp))
+                Text(title, style = MaterialTheme.typography.titleSmall, color = color)
+            }
+            Text(
+                body,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+    }
 }
 
 @Composable

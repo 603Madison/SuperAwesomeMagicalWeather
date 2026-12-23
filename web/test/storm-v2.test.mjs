@@ -23,6 +23,8 @@ import { schoolRisk, storesRisk } from "../src/lib/closures.ts";
 import { DRIVE_LABELS, DRIVE_ORDER, driveReport } from "../src/lib/drive.ts";
 import { estimateFloodRisk } from "../src/lib/flood.ts";
 import { estimateOutage } from "../src/lib/hazards.ts";
+import { Formatter } from "../src/lib/units.ts";
+import { describeClosure, describeDrive, describeFlood, driveRung } from "../src/lib/stormtext.ts";
 import {
   CLOSURE_SCHOOL_TITLE, CLOSURE_STORES_TITLE, STORM_TRIGGER_TITLE, closureFactor, driveReason,
   driveVerdict, driveVerdictAround, driveWindow, driveWindowPhrase, floodLevel, floodReason,
@@ -265,4 +267,29 @@ test("DriveAbility labels, window phrases and verdict sentences — verbatim", (
 test("gustRun and stormWindow templates — verbatim (en dash, then arrow)", () => {
   assert.equal(gustRun("40 mph", 9, "7 PM", "2 AM"), "Gusts over 40 mph: 9 h, 7 PM\u20132 AM");
   assert.equal(stormWindow("Tonight 6 PM", "Tomorrow 7 AM"), "Storm window: Tonight 6 PM \u2192 Tomorrow 7 AM");
+});
+
+// The value-embedded panel lines added for the uniform risk-card design (owner request
+// 2026-12-23): snapshots of StormV2Text.describeFlood/describeClosure/describeDrive/driveRung.
+const us = new Formatter("us");
+test("StormV2Text.describe* sentences — verbatim, values formatted per unit system", () => {
+  assert.equal(describeFlood({ kind: "RAIN_TOTAL", value: 50.8 }, us), "2.00 in of rain for the day");
+  assert.equal(describeFlood({ kind: "RAIN_RATE", value: 12.7 }, us), "0.50 in an hour, past what drains can take");
+  assert.equal(describeFlood({ kind: "ANTECEDENT", value: 133 }, us), "last week's 5.24 in filled the ground");
+  assert.equal(describeFlood({ kind: "FROZEN_RUNOFF", value: -3 }, us), "frozen ground sheds the rain instead of soaking it in");
+  assert.equal(describeFlood({ kind: "RIVER_RISING", value: 0.9 }, us), "the river rose 3.0 ft in six hours");
+  assert.equal(describeFlood({ kind: "ALERT", value: 85, detail: "Flood Warning" }, us), "Flood Warning");
+  assert.equal(describeClosure({ kind: "SNOW_BY_COMMUTE", value: 15 }, us), "5.9 in on the roads by the morning commute");
+  assert.equal(describeClosure({ kind: "BLACK_ICE" }, us), "black ice likely on untreated roads");
+  assert.equal(describeClosure({ kind: "COMMUTE_TEMP", value: -20 }, us), "bitter cold on the commute (-4 °F)");
+  assert.equal(describeClosure({ kind: "COMMUTE_TEMP", value: 2 }, us), "a thawing commute (36 °F)");
+  assert.equal(describeClosure({ kind: "OUTAGE" }, us), "a likely power outage keeps staff and registers home");
+  assert.equal(describeDrive({ kind: "SNOW_COVERED", value: 8 }, us), "3.1 in of snow on the roads");
+  assert.equal(describeDrive({ kind: "HEAVY_RATE", value: 6 }, us), "snow at 2.4 in an hour, faster than plows");
+  assert.equal(describeDrive({ kind: "BLOWING_SNOW", value: 65 }, us), "wind blowing snow, gusts 40 mph");
+  assert.equal(describeDrive({ kind: "WET", value: 2 }, us), "wet roads");
+  assert.deepEqual(Object.values({
+    GOOD: driveRung("GOOD"), WATCH: driveRung("WATCH"), CAUTION: driveRung("CAUTION"),
+    POOR: driveRung("POOR"), STAY_HOME: driveRung("STAY_HOME"),
+  }), ["Good", "Watch", "Caution", "Poor", "Stay home"]);
 });

@@ -1,0 +1,1 @@
+Web app: one uniform risk-panel design across outage, flood, closures and drive-ability on the phone and web day views. The watch app is unchanged.

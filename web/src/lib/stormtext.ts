@@ -151,83 +151,81 @@ export function driveVerdictAround(level: DriveLevel, name: DriveWindowName): st
   }
 }
 
-// ---------- value-composed why-lines (platform glue, not verbatim templates) ----------
+// ---------- value-embedded reason lines ----------
 
 /**
- * A closure factor as one why-line: the verbatim phrase, with its unit-formatted value in
- * parentheses when the factor carries one (the Kotlin docs: numbers are formatted by each
- * platform's unit formatter — the phrasing itself is StormV2Text's, verbatim above).
+ * StormV2Text.describeFlood verbatim (core/.../StormV2Text.kt): one clause with the value baked
+ * in, so the flood panel reads like the power-outage panel ("2.49 in of rain for the day", not
+ * "…(2.49 in)"). WHY (units): rain totals/rates mm, frozen week avg high °C, river m — the
+ * model's own units per kind.
  */
-export function closureFactorLine(factor: ClosureFactor, fmt: Formatter): string {
-  const phrase = closureFactor(factor.kind);
-  const value = formatClosureValue(factor, fmt);
-  return value == null ? phrase : `${phrase} (${value})`;
-}
-
-/** The same for one drive reason. */
-export function driveReasonLine(reason: DriveReason, fmt: Formatter): string {
-  const phrase = driveReason(reason.kind);
-  if (reason.value == null) return phrase;
-  // WHY: the model's metric units per kind, from DriveAbility's own numbers — snow depth in cm,
-  // ice/liquid in mm, temperature °C, wind km/h.
-  const value =
-    reason.kind === "ICE_ON_ROAD" ? fmt.precipitation(reason.value)
-      : reason.kind === "WET" ? fmt.precipitation(reason.value)
-        : reason.kind === "SNOW_COVERED" || reason.kind === "SNOW_FALLING" || reason.kind === "HEAVY_RATE" || reason.kind === "DEEP_RECENT_SNOW"
-          ? fmt.snow(reason.value)
-          : reason.kind === "SLUSH" || reason.kind === "FREEZE_AFTER_RAIN"
-            ? fmt.temperatureWithUnit(reason.value)
-            : fmt.windSpeed(reason.value); // BLOWING_SNOW
-  return `${phrase} (${value})`;
-}
-
-function formatClosureValue(factor: ClosureFactor, fmt: Formatter): string | null {
-  if (factor.value == null) return null;
+export function describeFlood(factor: FloodFactor, fmt: Formatter): string {
+  const v = factor.value;
   switch (factor.kind) {
-    case "SNOW_BY_COMMUTE":
-    case "SNOW_IN_COMMUTE":
-    case "STORES_SNOW":
-      return fmt.snow(factor.value);
-    case "ICE":
-      return fmt.precipitation(factor.value);
-    case "COMMUTE_TEMP":
-      return fmt.temperatureWithUnit(factor.value);
-    case "WIND":
-      return fmt.windSpeed(factor.value);
-    default:
-      return null;
+    case "ALERT": return factor.detail ?? "a flood product is issued for the area";
+    case "RAIN_TOTAL": return `${fmt.precipitation(v)} of rain for the day`;
+    case "RAIN_RATE": return `${fmt.precipitation(v)} an hour, past what drains can take`;
+    case "ANTECEDENT": return `last week's ${fmt.precipitation(v)} filled the ground`;
+    case "FROZEN_RUNOFF": return "frozen ground sheds the rain instead of soaking it in";
+    case "RIVER_RISING": return `the river rose ${fmt.height(v)} in six hours`;
   }
 }
 
-/** A closure tier's why-list: one unit-formatted line per factor, in scoring order. */
+/** StormV2Text.describeClosure verbatim. Snow values are cm on the web Formatter, mm on Kotlin's — same depth. */
+export function describeClosure(factor: ClosureFactor, fmt: Formatter): string {
+  const v = factor.value;
+  switch (factor.kind) {
+    case "SNOW_BY_COMMUTE": return `${fmt.snow(v)} on the roads by the morning commute`;
+    case "SNOW_IN_COMMUTE": return `${fmt.snow(v)} falling during the commute`;
+    case "BLACK_ICE": return "black ice likely on untreated roads";
+    case "ICE": return `${fmt.precipitation(v)} of ice glazing the roads`;
+    case "COMMUTE_TEMP":
+      return (v ?? 0) <= -18
+        ? `bitter cold on the commute (${fmt.temperatureWithUnit(v)})`
+        : `a thawing commute (${fmt.temperatureWithUnit(v)})`;
+    case "OVERNIGHT_PEAK": return "storm peaking while the plow queue builds";
+    case "EARLY_END": return "storm finishing before dawn gives roads a head start";
+    case "WIND": return `wind to ${fmt.windSpeed(v)} slowing bus runs`;
+    case "STORES_SNOW": return `${fmt.snow(v)} of snow in the lots`;
+    case "BACK_TO_BACK": return "back-to-back storm days: lots never fully cleared";
+    case "OUTAGE": return "a likely power outage keeps staff and registers home";
+  }
+}
+
+/** StormV2Text.driveRung: short title rungs; the verdict sentence lives in the panel body. */
+export function driveRung(level: DriveLevel): string {
+  return ({ GOOD: "Good", WATCH: "Watch", CAUTION: "Caution", POOR: "Poor", STAY_HOME: "Stay home" } as const)[level];
+}
+
+/** StormV2Text.describeDrive verbatim (snow cm, ice/rain mm, temps °C, wind km/h). */
+export function describeDrive(reason: DriveReason, fmt: Formatter): string {
+  const v = reason.value;
+  switch (reason.kind) {
+    case "ICE_ON_ROAD": return `${fmt.precipitation(v)} of ice on the road`;
+    case "SNOW_COVERED": return `${fmt.snow(v)} of snow on the roads`;
+    case "SNOW_FALLING": return `snow falling, about ${fmt.snow(v)} an hour`;
+    case "HEAVY_RATE": return `snow at ${fmt.snow(v)} an hour, faster than plows`;
+    case "SLUSH": return `slush, ${fmt.temperatureWithUnit(v)} air`;
+    case "FREEZE_AFTER_RAIN": return `wet roads freezing, ${fmt.temperatureWithUnit(v)}`;
+    case "BLOWING_SNOW": return `wind blowing snow, gusts ${fmt.windSpeed(v)}`;
+    case "DEEP_RECENT_SNOW": return `${fmt.snow(v)} on the ground with more coming`;
+    case "WET": return "wet roads";
+  }
+}
+
+/** A closure tier's why-list, in the model's scoring order. */
 export function closureWhy(risk: ClosureRisk, fmt: Formatter): string[] {
-  return risk.factors.map((f) => closureFactorLine(f, fmt));
+  return risk.factors.map((f) => describeClosure(f, fmt));
 }
 
-/** A drive window's why-list: one unit-formatted line per distinct reason. */
+/** A drive window's why-list, one line per distinct reason. */
 export function driveWhy(window: DriveWindow, fmt: Formatter): string[] {
-  return window.reasons.map((r) => driveReasonLine(r, fmt));
+  return window.reasons.map((r) => describeDrive(r, fmt));
 }
 
-/**
- * StormV2Text.floodReason with its value slotted in (the same platform-glue idiom as
- * closureFactorLine): the verbatim phrase plus the unit-formatted number the factor carries.
- * WHY (units): the flood model's metric units per kind — rain totals/rates in mm, the frozen
- * week as an average high in °C, river stage change in m — from FloodRisk.estimate's own inputs.
- */
-export function floodReasonLine(factor: FloodFactor, fmt: Formatter): string {
-  const phrase = floodReason(factor.kind);
-  const value =
-    factor.kind === "ALERT" ? factor.detail // quotes the event name, not the floor
-      : factor.kind === "FROZEN_RUNOFF" ? (factor.value == null ? null : fmt.temperatureWithUnit(factor.value))
-        : factor.kind === "RIVER_RISING" ? (factor.value == null ? null : fmt.height(factor.value))
-          : factor.value == null ? null : fmt.precipitation(factor.value); // RAIN_TOTAL / RAIN_RATE / ANTECEDENT
-  return value == null ? phrase : `${phrase} (${value})`;
-}
-
-/** A flood risk's why-list: one line per factor, in the model's scoring order. */
+/** A flood risk's why-list, in the model's scoring order. */
 export function floodWhy(risk: FloodRisk, fmt: Formatter): string[] {
-  return risk.factors.map((f) => floodReasonLine(f, fmt));
+  return risk.factors.map((f) => describeFlood(f, fmt));
 }
 
 /** The tier headline the chips and panels share: "Closures likely (71)" style. */
