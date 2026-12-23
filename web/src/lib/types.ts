@@ -273,6 +273,29 @@ export interface PollenResponse {
   weedIndex?: number | null;
 }
 
+/** The layer variables of docs/server-api.md GET /api/field (the windy-style radar overlays). */
+export type FieldVar = "wind" | "gusts" | "temp" | "rh" | "pressure" | "clouds";
+
+/**
+ * Gridded field response. `values` is row-major from the NORTH edge (row 0 = maxLat), cells are
+ * sample points at their centres; nulls are points the model lacks. `directions` (wind FROM,
+ * degrees) is present only for var=wind. Everything stays metric — the SPA formats at render.
+ */
+export interface FieldResponse {
+  var: FieldVar;
+  units: string;
+  nx: number;
+  ny: number;
+  /** [minLon, minLat, maxLon, maxLat], echoed from the request. */
+  bbox: [number, number, number, number];
+  hoursAhead: number;
+  values: (number | null)[];
+  directions: (number | null)[] | null;
+  min: number;
+  max: number;
+  source: string;
+}
+
 export interface RadarFrame {
   epochMs: number;
   layer: string;

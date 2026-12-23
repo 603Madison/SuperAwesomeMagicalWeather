@@ -2,14 +2,17 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { Pause, Play, Satellite } from "lucide-react";
-import { activePlace, useIsDark, useSettings, useWeather } from "../lib/state";
+import { activePlace, useIsDark, useSettings, useWeather, type LayerChoice } from "../lib/state";
 import { alertColor } from "../lib/theme";
-import { alertCategory } from "../lib/api";
+import { alertCategory, api } from "../lib/api";
 import { alertSpot, describeSpot, parseRings } from "../lib/geo";
 import { isDaylight } from "../lib/solar";
 import { Formatter } from "../lib/units";
-import type { RadarFrame, RadarFrames } from "../lib/types";
+import { FIELD_META, legendCss, legendTick, legendUnit } from "../lib/layerColors";
+import { paintField, paintQuiver, screenPxPerCell, startWindParticles } from "../lib/layerRender";
+import type { FieldResponse, FieldVar, RadarFrame, RadarFrames } from "../lib/types";
 import { instant } from "../lib/time";
+import { LayerMenu } from "../components/LayerMenu";
 
 /** The mobile ui/.../WeatherColors.kt RadarLegend (dBZ → color), as hard stops for the legend bar. */
 const DBZ: [number, string][] = [
@@ -46,6 +49,20 @@ const SAT_ATTRIBUTION = "GOES: NOAA nowCOAST";
 const Z_BASE = 1;
 const Z_SATELLITE = 2;
 const Z_REFLECTIVITY = 3;
+/**
+ * The field layers ride the same numeric ladder (field 3, arrows 4), but Leaflet orders PANES
+ * before per-layer zIndex: an L.imageOverlay lives in overlayPane (400) and a bare zIndex can
+ * never drop it under a tile layer in tilePane (200). Two explicit panes make the order real:
+ * basemap+satellite (tilePane, z 1<2) < field canvas (PANE_FIELD 250) < reflectivity
+ * (PANE_REFLECT 260 — the radar stays readable over fields) < quiver arrows + alert vectors
+ * (overlayPane 400, "above reflectivity is fine").
+ */
+const Z_FIELD = 3;
+const Z_QUIVER = 4;
+const PANE_FIELD = "samw-field";
+const PANE_REFLECT = "samw-reflect";
+/** Attribution for the active field layer — appended dynamically, like the satellite note. */
+const FIELD_ATTRIBUTION = "Wind/temp: Open-Meteo";
 
 /** The desktop's Radar.kt RADAR_ALPHA 0.75 over the darkened basemap; full strength in light. */
 const radarAlpha = (dark: boolean) => (dark ? 0.78 : 1);
@@ -55,6 +72,17 @@ const reduceMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)")
 /** Playback speeds; 800 ms is the mobile RadarViewModel ticker. */
 const SPEEDS = [1600, 800, 400] as const;
 const SPEED_LABEL = ["0.5×", "1×", "2×"];
+
+/** One /api/field request: everything that changes what we ask for. */
+interface FieldParams {
+  v: FieldVar;
+  bbox: [number, number, number, number];
+  hoursAhead: number;
+  res: number;
+}
+
+/** Grid width by zoom (the spec's ladder): far out wants breadth, close-in wants detail. */
+const resForZoom = (z: number) => (z <= 5 ? 24 : z <= 7 ? 18 : 12);
 
 function frameLabel(epochMs: number, timeZone: string | null): string {
   try {
@@ -67,15 +95,17 @@ function frameLabel(epochMs: number, timeZone: string | null): string {
 
 /**
  * The Radar workspace: a full-bleed map under the top bar with a 320 px alerts panel you can
- * fly from, a floating playback pill (play/pause, speed, frame slider, Past/Future, Latest) and
- * the dBZ legend as a corner card. Space toggles play, ←/→ step frames. The overlay keeps the
- * past frames the mobile ticker animates and adds the contract's HRRR future frames after a
- * "now" tick; alert polygons are an independent vector layer, so future frames don't touch them.
+ * fly from, a floating playback pill (play/pause, speed, frame slider, Past/Future, Latest),
+ * the windy-style layer menu (docs /api/field overlays) and the dBZ + field legends as corner
+ * cards. Space toggles play, ←/→ step frames. The overlay keeps the past frames the mobile
+ * ticker animates and adds the HRRR future frames after a "now" tick; alert polygons are an
+ * independent vector layer, so future frames don't touch them.
  */
 export function Radar() {
   const units = useSettings((s) => s.units);
   const places = useSettings((s) => s.places);
   const active = useSettings((s) => s.active);
+  const layer = useSettings((s) => s.layer);
   const radar = useWeather((s) => s.radar);
   const alerts = useWeather((s) => s.alerts);
   const placeInfo = useWeather((s) => s.place);
@@ -102,12 +132,67 @@ export function Radar() {
   const dark = useIsDark();
   const darkRef = useRef(dark);
 
+  // Field layer state: the grid to paint, plus the plumbing that keeps only the NEWEST request
+  // alive (params/key/nonce), mirroring state.ts's requestKey supersede guards.
+  const [field, setField] = useState<FieldResponse | null>(null);
+  const [fieldNonce, setFieldNonce] = useState(0);
+  const paramsRef = useRef<FieldParams | null>(null);
+  const fieldKeyRef = useRef<string | null>(null);
+  const fieldReqRef = useRef(0);
+  const fieldOverlayRef = useRef<L.ImageOverlay | null>(null);
+  const quiverRef = useRef<L.ImageOverlay | null>(null);
+  const fieldAttrRef = useRef(false);
+  const particlesRef = useRef<HTMLCanvasElement | null>(null);
+
   // One timeline: past frames first, then the HRRR future-cast frames; chronological within each.
   const past = useMemo(() => (radar ? [...radar.frames].sort((a, b) => a.epochMs - b.epochMs) : []), [radar]);
   const future = useMemo(() => (radar?.future ? [...radar.future].sort((a, b) => a.epochMs - b.epochMs) : []), [radar]);
   const all = useMemo<RadarFrame[]>(() => [...past, ...future], [past, future]);
   const nowBoundary = past.length; // index of the first future frame
   const frame = all[Math.min(pos, all.length - 1)];
+  const inFuture = pos >= nowBoundary && future.length > 0;
+
+  // The values buildParams (a stable-ish ref callback) reads without re-subscribing on every
+  // frame tick: current layer, current frame, and whether we're in future territory.
+  const volatileRef = useRef<{ layer: LayerChoice; frame: RadarFrame | undefined; inFuture: boolean }>({ layer, frame, inFuture });
+  volatileRef.current = { layer, frame, inFuture };
+
+  /**
+   * What to fetch right now: the visible bounds, res by zoom, and — while the slider sits in
+   * FUTURE territory — the frame's hours from now (clamped 0..120, the contract's range); past
+   * and now always read hour 0. bbox capped to 58° lon: docs reject wider, and a deep zoom-out
+   * must not turn into a stream of 400s.
+   */
+  const currentParams = (): FieldParams | null => {
+    const map = mapRef.current;
+    const v = volatileRef.current.layer;
+    if (!map || v === "none") return null;
+    const b = map.getBounds();
+    let minLon = b.getWest();
+    let maxLon = b.getEast();
+    if (maxLon - minLon > 58) {
+      const c = (minLon + maxLon) / 2;
+      minLon = c - 29;
+      maxLon = c + 29;
+    }
+    const fr = volatileRef.current.frame;
+    const hoursAhead = volatileRef.current.inFuture && fr
+      ? Math.min(120, Math.max(0, Math.round((fr.epochMs - Date.now()) / 3_600_000)))
+      : 0;
+    return { v, bbox: [minLon, b.getSouth(), maxLon, b.getNorth()], hoursAhead, res: resForZoom(Math.round(map.getZoom())) };
+  };
+
+  // Refresh entry point (kept in a ref so the debounced map listeners never hold stale closures):
+  // identical params → identical key → no refetch, however many moveend/pos ticks fire.
+  const refreshFieldRef = useRef<() => void>(() => undefined);
+  refreshFieldRef.current = () => {
+    const p = currentParams();
+    const key = p ? `${p.v}|${p.hoursAhead}|${p.res}|${p.bbox.map((n) => n.toFixed(3)).join(",")}` : null;
+    if (key === fieldKeyRef.current) return;
+    fieldKeyRef.current = key;
+    paramsRef.current = p;
+    setFieldNonce((n) => n + 1);
+  };
 
   useEffect(() => {
     if (!radar && !useWeather.getState().loading) void refreshRadar();
@@ -131,6 +216,12 @@ export function Radar() {
       fadeAnimation: !reduceMotion(),
     });
     L.control.zoom({ position: "topright" }).addTo(map);
+    // Field pane (between the tile pane and the overlay pane) and a dedicated reflectivity pane,
+    // so the imageOverlay field can sit UNDER the radar tiles — see the Z_FIELD comment.
+    const fieldPane = map.createPane(PANE_FIELD);
+    if (fieldPane) fieldPane.style.zIndex = "250";
+    const reflectPane = map.createPane(PANE_REFLECT);
+    if (reflectPane) reflectPane.style.zIndex = "260";
     // Basemap below, added before the reflectivity layers so it sits under them in the tile pane.
     L.tileLayer(BASE_TEMPLATE, {
       minZoom: 3, maxNativeZoom: 12, maxZoom: 15, opacity: 0.95, zIndex: Z_BASE, className: "samw-basemap",
@@ -152,6 +243,9 @@ export function Radar() {
     layersRef.current = null;
     pinRef.current = null;
     satRef.current = null;
+    fieldOverlayRef.current = null;
+    quiverRef.current = null;
+    fieldAttrRef.current = false;
   }, []);
 
   // Follow the place: recenter (keep the user's zoom/pan otherwise) and park the pin on it.
@@ -175,7 +269,8 @@ export function Radar() {
   // The satellite underlay: added while the pill is on (never persisted, like the phone's session
   // toggle), re-resolving the AUTO layer (visible by day / longwave IR at night, by daylight at the
   // map center) on pan, on the 5-minute radar tick (a day/night flip must not leave black tiles),
-  // and on the toggle itself. zIndex keeps it above the basemap, below the reflectivity pair.
+  // and on the toggle itself. zIndex keeps it above the basemap, below the field and the
+  // reflectivity pair.
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -189,10 +284,10 @@ export function Radar() {
       return;
     }
     const c = map.getCenter();
-    const layer = isDaylight(c.lat, c.lng, new Date()) ? SAT_VISIBLE : SAT_LONGWAVE;
+    const satLayer = isDaylight(c.lat, c.lng, new Date()) ? SAT_VISIBLE : SAT_LONGWAVE;
     if (!satRef.current) {
       satRef.current = L.tileLayer.wms(NOWCOAST_WMS, {
-        layers: layer,
+        layers: satLayer,
         format: "image/png",
         transparent: true,
         version: "1.3.0",
@@ -201,10 +296,10 @@ export function Radar() {
         // Fade is map-level (set above): with reduced-motion no tile layer fades, hard swaps only.
       }).addTo(map);
       map.attributionControl.addAttribution(SAT_ATTRIBUTION);
-      satKindRef.current = layer;
-    } else if (satKindRef.current !== layer) {
-      satRef.current.setParams({ layers: layer });
-      satKindRef.current = layer;
+      satKindRef.current = satLayer;
+    } else if (satKindRef.current !== satLayer) {
+      satRef.current.setParams({ layers: satLayer });
+      satKindRef.current = satLayer;
     }
   }, [satellite, viewTick, radar]);
 
@@ -220,7 +315,7 @@ export function Radar() {
     const url = tileUrl(radar, frame.layer);
     const alpha = radarAlpha(darkRef.current);
     if (!layersRef.current) {
-      const opts = { maxZoom: radar.maxZoom ?? 7, zIndex: Z_REFLECTIVITY };
+      const opts = { maxZoom: radar.maxZoom ?? 7, zIndex: Z_REFLECTIVITY, pane: PANE_REFLECT };
       const a = L.tileLayer(url, opts).addTo(map);
       const b = L.tileLayer(url, opts).addTo(map);
       a.setOpacity(alpha);
@@ -252,6 +347,124 @@ export function Radar() {
     const layers = layersRef.current;
     if (layers) layers[shownRef.current].setOpacity(radarAlpha(dark));
   }, [dark]);
+
+  // Layer refetch policy: NOW on layer/place change (and on the map's first build), debounced
+  // 400 ms behind pan/zoom (moveend + zoomend — the bounds and the zoom-keyed res changed), and
+  // on the layout "resize" (the full-bleed map grows after its first paint; the first bounds
+  // would otherwise keep the pre-invalidateSize height). 500 ms behind the slider, so scrubbing
+  // future frames fetches the hour you land on, not every frame you pass. moveend also fires
+  // after zoom settles; the shared timer + key dedupe make the double event free.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    let timer: number | null = null;
+    const onMove = () => {
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        timer = null;
+        refreshFieldRef.current();
+      }, 400);
+    };
+    map.on("moveend", onMove);
+    map.on("zoomend", onMove);
+    map.on("resize", onMove);
+    refreshFieldRef.current();
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+      map.off("moveend", onMove);
+      map.off("zoomend", onMove);
+      map.off("resize", onMove);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [home, layer]);
+
+  useEffect(() => {
+    if (volatileRef.current.layer === "none") return;
+    const timer = window.setTimeout(() => refreshFieldRef.current(), 500);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pos]);
+
+  // Fetch the params the debounce settled on. One AbortController per request, and the token
+  // check is state.ts's supersede guard: a stale response must never paint over a newer one —
+  // not even the one this effect's cleanup just aborted (its promise can still settle first).
+  useEffect(() => {
+    const p = paramsRef.current;
+    if (!p) {
+      setField((cur) => (cur === null ? cur : null));
+      return;
+    }
+    const token = ++fieldReqRef.current;
+    const ctrl = new AbortController();
+    api.field(p.v, p.bbox, p.hoursAhead, p.res, ctrl.signal)
+      .then((data) => {
+        if (fieldReqRef.current === token) setField(data);
+      })
+      .catch(() => {
+        // Aborted or hiccuped: the last painted field stays on screen (the aux-slice rule).
+      });
+    return () => ctrl.abort();
+  }, [fieldNonce]);
+
+  // Paint the field (pane BELOW reflectivity) and, for wind, the quiver (pane ABOVE it).
+  useEffect(() => {
+    const map = mapRef.current;
+    const removeOverlays = () => {
+      fieldOverlayRef.current?.remove();
+      fieldOverlayRef.current = null;
+      quiverRef.current?.remove();
+      quiverRef.current = null;
+    };
+    if (!map || !field || field.var !== layer) {
+      removeOverlays();
+      return;
+    }
+    const [minLon, minLat, maxLon, maxLat] = field.bbox;
+    const bounds = L.latLngBounds([minLat, minLon], [maxLat, maxLon]);
+    const url = paintField(field).toDataURL("image/png");
+    if (!fieldOverlayRef.current) {
+      fieldOverlayRef.current = L.imageOverlay(url, bounds, { pane: PANE_FIELD, zIndex: Z_FIELD }).addTo(map);
+    } else {
+      fieldOverlayRef.current.setUrl(url);
+      fieldOverlayRef.current.setBounds(bounds);
+    }
+    const quiver = field.var === "wind" ? paintQuiver(field, screenPxPerCell(map, field)) : null;
+    if (quiver) {
+      const qurl = quiver.toDataURL("image/png");
+      if (!quiverRef.current) {
+        quiverRef.current = L.imageOverlay(qurl, bounds, { zIndex: Z_QUIVER }).addTo(map);
+      } else {
+        quiverRef.current.setUrl(qurl);
+        quiverRef.current.setBounds(bounds);
+      }
+    } else {
+      quiverRef.current?.remove();
+      quiverRef.current = null;
+    }
+  }, [field, layer]);
+
+  // Attribution grows with the layer, exactly like the satellite note (added once, removed once).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (layer !== "none" && !fieldAttrRef.current) {
+      map.attributionControl.addAttribution(FIELD_ATTRIBUTION);
+      fieldAttrRef.current = true;
+    } else if (layer === "none" && fieldAttrRef.current) {
+      map.attributionControl.removeAttribution(FIELD_ATTRIBUTION);
+      fieldAttrRef.current = false;
+    }
+  }, [layer, home]);
+
+  // The stretch feature: wind particle streaks on a screen-space canvas above the map tiles,
+  // never under prefers-reduced-motion and never for a non-wind layer. stop() returns itself.
+  useEffect(() => {
+    const map = mapRef.current;
+    const canvas = particlesRef.current;
+    if (!map || !canvas) return;
+    if (layer !== "wind" || !field || field.var !== "wind" || !field.directions || reduceMotion()) return;
+    return startWindParticles(map, canvas, field, dark);
+  }, [layer, field, home, dark]);
 
   // Alert polygons: one vector layer per alert so each keeps its category color (parity with the
   // mobile AlertsScreen; independent of which frame the raster shows).
@@ -301,7 +514,6 @@ export function Radar() {
   }, [all.length]);
 
   if (!home) return <p className="muted pad">Add a place first (⌘K).</p>;
-  const inFuture = pos >= nowBoundary && future.length > 0;
   const isLatest = pos === nowBoundary - 1;
 
   const flyToAlert = (alert: (typeof alerts)[number]) => {
@@ -315,18 +527,37 @@ export function Radar() {
     <div className="radar-layout">
       <div className="radar-map">
         <div ref={hostRef} className="radar-host" role="application" aria-label={`NEXRAD radar near ${home.nickname}`} />
+        {/* Wind particle streaks (canvas sized by layerRender; invisible and idle without a wind layer). */}
+        <canvas ref={particlesRef} className="radar-particles" aria-hidden="true" />
 
         {all.length === 0 && (
           <div className="radar-empty muted">{useWeather.getState().loading ? "Loading radar frames…" : "Radar frames aren't available right now."}</div>
         )}
 
-        <div className="dbz-card" aria-hidden="true">
-          <p>dBZ</p>
-          <div className="dbz-bar" style={{ backgroundImage: legendGradient }} />
-          <div className="dbz-ticks">
-            {DBZ.map(([v], i) => (i % 3 === 0 ? <span key={v}>{v}</span> : null))}
+        <LayerMenu />
+
+        {/* Legends stack top-left: dBZ always, the active field right below it (never side by
+            side — a second 190 px column would fight the pill at 1280). */}
+        <div className="radar-legends">
+          <div className="dbz-card" aria-hidden="true">
+            <p>dBZ</p>
+            <div className="dbz-bar" style={{ backgroundImage: legendGradient }} />
+            <div className="dbz-ticks">
+              {DBZ.map(([v], i) => (i % 3 === 0 ? <span key={v}>{v}</span> : null))}
+            </div>
+            <p className="fineprint">Reflectivity (dBZ) · NOAA/NWS via IEM{satellite ? " · GOES: NOAA nowCOAST" : ""}</p>
           </div>
-          <p className="fineprint">Reflectivity (dBZ) · NOAA/NWS via IEM{satellite ? " · GOES: NOAA nowCOAST" : ""}</p>
+          {layer !== "none" && field && field.var === layer && (
+            <div className="dbz-card field-card" aria-hidden="true">
+              <p>{FIELD_META[layer].label} · {legendUnit(f, layer)}</p>
+              <div className="dbz-bar" style={{ backgroundImage: legendCss(layer, field.min, field.max) }} />
+              <div className="dbz-ticks">
+                <span>{legendTick(f, layer, field.min)}</span>
+                <span>{legendTick(f, layer, field.max)}</span>
+              </div>
+              <p className="fineprint">Model: Open-Meteo · {field.hoursAhead > 0 ? `+${field.hoursAhead} h` : "now"}</p>
+            </div>
+          )}
         </div>
 
         {all.length > 0 && (

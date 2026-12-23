@@ -4,7 +4,7 @@ import { persist } from "zustand/middleware";
 import { api } from "./api";
 import type { PaletteId } from "./theme";
 import type {
-  AirResponse, AuroraResponse, Current, ForecastResponse, HistoryResponse, Meta, Nowcast,
+  AirResponse, AuroraResponse, Current, FieldVar, ForecastResponse, HistoryResponse, Meta, Nowcast,
   PlaceInfo, PollenResponse, RadarFrames, RiversResponse, TidesResponse, WeatherAlertItem,
 } from "./types";
 
@@ -19,6 +19,14 @@ export interface Place {
   lon: number;
   sort: number;
 }
+
+/**
+ * The Radar page's windy-style overlay choice (docs /api/field variables, plus "none"). It lives
+ * in the settings store so it persists in localStorage (samw-web.settings, the store's own
+ * samw- namespace) — a personal view choice, exactly like units and theme, default none. Older
+ * persisted states without the key fall through zustand's merge to "none".
+ */
+export type LayerChoice = "none" | FieldVar;
 
 interface SettingsState {
   units: "us" | "metric";
@@ -37,12 +45,15 @@ interface SettingsState {
   active: string | null;
   /** The desktop left rail can fold to an icon strip; a setting, not a whim of the moment. */
   railCollapsed: boolean;
+  /** Radar › weather layer (windy-style overlay); persisted like the other view choices. */
+  layer: LayerChoice;
   setUnits: (units: "us" | "metric") => void;
   setTheme: (theme: "system" | "light" | "dark") => void;
   setBoldText: (bold: boolean) => void;
   setPalette: (palette: PaletteId) => void;
   setHeating: (heating: string[]) => void;
   setRailCollapsed: (collapsed: boolean) => void;
+  setLayer: (layer: LayerChoice) => void;
   addPlace: (place: Omit<Place, "sort">) => boolean;
   renamePlace: (nickname: string, next: string) => void;
   removePlace: (nickname: string) => void;
@@ -62,12 +73,14 @@ export const useSettings = create<SettingsState>()(
       places: [],
       active: null,
       railCollapsed: false,
+      layer: "none" as LayerChoice,
       setUnits: (units) => set({ units }),
       setTheme: (theme) => set({ theme }),
       setBoldText: (boldText) => set({ boldText }),
       setPalette: (palette) => set({ palette }),
       setHeating: (heating) => set({ heating }),
       setRailCollapsed: (railCollapsed) => set({ railCollapsed }),
+      setLayer: (layer) => set({ layer }),
       addPlace: (place) => {
         const state = get();
         const lat = Number(place.lat.toFixed(4));

@@ -1,6 +1,7 @@
 import type {
-  AlertsResponse, AirResponse, AuroraResponse, Current, ForecastResponse, GeoResult, Health, HistoryResponse,
-  Meta, Nowcast, PlaceInfo, RadarFrames, RiversResponse, TidesResponse, PollenResponse, WeatherAlertItem,
+  AlertsResponse, AirResponse, AuroraResponse, Current, FieldResponse, FieldVar, ForecastResponse, GeoResult,
+  Health, HistoryResponse, Meta, Nowcast, PlaceInfo, RadarFrames, RiversResponse, TidesResponse, PollenResponse,
+  WeatherAlertItem,
 } from "./types";
 
 /** An error from the server, with the `message` sentence meant for people. */
@@ -10,11 +11,14 @@ export class ApiError extends Error {
   }
 }
 
-async function get<T>(path: string): Promise<T> {
+async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(path, { credentials: "same-origin" });
-  } catch {
+    response = await fetch(path, { credentials: "same-origin", signal });
+  } catch (err) {
+    // A caller-side abort is not a server failure — re-throw it untouched so the Radar page can
+    // tell "stale, cancel quietly" from "network is down" (the supersede guard in state.ts idiom).
+    if (err instanceof DOMException && err.name === "AbortError") throw err;
     throw new ApiError(0, "Can't reach the server");
   }
   const text = await response.text();
@@ -59,6 +63,17 @@ export const api = {
   /** Without a server key this answers 200 with available:false; the card hides silently. */
   pollen: (lat: number, lon: number) => get<PollenResponse>(`/api/pollen?${coords(lat, lon)}`),
   radarTimes: () => get<RadarFrames>("/api/radar/times"),
+  /**
+   * The gridded layer field (docs /api/field). bbox is minLon,minLat,maxLon,maxLat; `res` is the
+   * grid width the server clamps to 8..24, `hoursAhead` to 0..120. bbox is rounded to 3 decimals
+   * like the other coordinate params — the server quantizes its cache to quarter degrees anyway,
+   * and a stable string keeps the client's supersede-guard key from jittering mid-pan.
+   */
+  field: (variable: FieldVar, bbox: [number, number, number, number], hoursAhead: number, res: number, signal?: AbortSignal) =>
+    get<FieldResponse>(
+      `/api/field?var=${q(variable)}&bbox=${bbox.map((n) => q(n.toFixed(3))).join(",")}&hoursAhead=${q(hoursAhead)}&res=${q(res)}`,
+      signal,
+    ),
 };
 
 /**

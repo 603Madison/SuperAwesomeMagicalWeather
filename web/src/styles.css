@@ -904,9 +904,14 @@ kbd {
 :root[data-scheme="dark"] .samw-basemap { filter: invert(0.92) hue-rotate(180deg) saturate(0.45) brightness(0.85); }
 :root[data-scheme="light"] .samw-basemap { filter: saturate(0.85); }
 
-.dbz-card {
-  /* Top-left corner: a bottom-left legend fought the playback pill for width at laptop sizes. */
+.radar-legends {
+  /* Top-left corner: a bottom-left legend fought the playback pill for width at laptop sizes.
+     dBZ and the active field legend stack here in one column — a second floating card must never
+     overlap the first at 1280 or 1512, and flex gap handles that. */
   position: absolute; left: 12px; top: 12px; z-index: 500; width: 190px;
+  display: flex; flex-direction: column; gap: 10px;
+}
+.dbz-card {
   background: color-mix(in srgb, var(--container) 92%, transparent);
   border: 1px solid var(--outline-variant); border-radius: 16px; padding: 10px 12px;
   box-shadow: 0 4px 20px rgb(0 0 0 / 0.3);
@@ -917,6 +922,54 @@ kbd {
 .dbz-ticks span { flex: 1; text-align: center; }
 .dbz-ticks span:first-child { text-align: left; }
 .dbz-ticks span:last-child { text-align: right; }
+/* The field legend's own title carries a unit ("Wind · mph"), slightly longer than "dBZ". */
+.field-card p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- weather layer control (windy-style) ---------- */
+.layer-ctl {
+  position: absolute; top: 68px; right: 10px; z-index: 500;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+}
+.layer-ctl-row { display: flex; align-items: center; gap: 8px; }
+.layer-open {
+  width: 40px; height: 40px; border-radius: 12px; color: var(--on-surface);
+  background: color-mix(in srgb, var(--container) 92%, transparent);
+  border: 1px solid var(--outline-variant); box-shadow: 0 4px 20px rgb(0 0 0 / 0.3);
+}
+.layer-open:hover:not(:disabled) { background: var(--container); }
+.layer-open.on { color: var(--primary); border-color: color-mix(in srgb, var(--primary) 55%, var(--outline-variant)); }
+.layer-chip {
+  display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font: inherit;
+  background: color-mix(in srgb, var(--container) 92%, transparent);
+  border: 1px solid var(--outline-variant); border-radius: 999px; padding: 5px 11px;
+  font-size: 12px; font-weight: var(--w-semibold); color: var(--on-surface);
+  box-shadow: 0 4px 20px rgb(0 0 0 / 0.3);
+}
+.layer-chip:hover { border-color: var(--primary); }
+.layer-chip-dot { width: 14px; height: 10px; border-radius: 3px; flex: none; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.25); }
+.layer-panel {
+  width: 190px;
+  background: color-mix(in srgb, var(--container) 94%, transparent);
+  border: 1px solid var(--outline-variant); border-radius: 16px; padding: 8px 10px 10px;
+  box-shadow: 0 8px 30px rgb(0 0 0 / 0.35);
+  display: flex; flex-direction: column; gap: 2px;
+}
+.layer-panel-title {
+  font-size: 10.5px; font-weight: var(--w-semibold); text-transform: uppercase; letter-spacing: 0.07em;
+  color: var(--on-surface-variant); padding: 2px 4px 6px;
+}
+.layer-opt {
+  display: flex; align-items: center; gap: 10px; text-align: left; cursor: pointer;
+  background: none; border: 0; border-radius: 10px; padding: 6px 8px;
+  font-size: 13px; font-weight: var(--w-medium); color: var(--on-surface);
+}
+.layer-opt:hover { background: color-mix(in srgb, var(--on-background) 9%, transparent); }
+.layer-opt.on { background: var(--primary-container); color: var(--on-primary-container); font-weight: var(--w-semibold); }
+.layer-swatch { width: 26px; height: 10px; border-radius: 5px; flex: none; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.18); }
+.layer-swatch.none { background: none; border: 1.5px dashed var(--outline); box-shadow: none; }
+/* Wind particle streaks: above the map panes (tiles 200 < field 250 < reflect 260 < overlay 400),
+   below the floating controls (500). Pure decoration — clicks fall through to the map. */
+.radar-particles { position: absolute; inset: 0; z-index: 450; pointer-events: none; }
 
 .radar-pill {
   position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 500;
@@ -1223,7 +1276,7 @@ kbd {
   .radar-map { height: 62dvh; min-height: 380px; }
   .radar-alerts { border-left: 0; border-top: 1px solid var(--outline-variant); overflow: visible; }
   .radar-pill { width: calc(100% - 24px); flex-wrap: wrap; }
-  .dbz-card { display: none; }
+  .radar-legends { display: none; }
   .alerts-layout { grid-template-columns: 1fr; }
   .alert-list { max-height: none; position: static; }
   .today-subgrid { grid-template-columns: 1fr; }
