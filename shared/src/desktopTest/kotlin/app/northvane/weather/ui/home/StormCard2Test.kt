@@ -1,14 +1,25 @@
 package app.northvane.weather.ui.home
 
 import androidx.compose.ui.graphics.Color
+import app.northvane.core.model.AlertCategory
+import app.northvane.core.model.AlertSeverity
+import app.northvane.core.model.DailyForecast
 import app.northvane.core.model.HourlyForecast
+import app.northvane.core.model.OutageLevel
+import app.northvane.core.model.UnitSystem
+import app.northvane.core.model.WeatherAlert
 import app.northvane.core.model.WeatherCondition
 import app.northvane.core.outlook.ClosureBand
 import app.northvane.core.outlook.DriveLevel
+import app.northvane.core.outlook.FloodFactor
+import app.northvane.core.outlook.FloodRisk
+import app.northvane.core.util.UnitFormatter
+import app.northvane.core.water.RiverGauge
 import app.northvane.core.time.*
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -136,5 +147,80 @@ class StormCard2Test {
         assertEquals(Color(0xFF64B5F6), driveColor(DriveLevel.CAUTION))
         assertEquals(Color(0xFFEF6C00), driveColor(DriveLevel.POOR))
         assertEquals(Color(0xFFD32F2F), driveColor(DriveLevel.STAY_HOME))
+    }
+
+    // --- Flood risk chip: the phone's wiring (FloodRiskModel itself is golden-tested in core) ---
+
+    private val floodZone = ZoneId.of("America/New_York")
+    private val floodDay = LocalDate.parse("2026-01-16")
+
+    private fun rainDay(mm: Double) =
+        DailyForecast(floodDay, "Athens", 6.0, 2.0, WeatherCondition.RAIN, true, "Rain", 90, precipitationMm = mm)
+
+    private fun floodWarning() = WeatherAlert(
+        id = "a1", threadId = "a1", event = "Flood Warning", headline = null, description = null, instruction = null,
+        severity = AlertSeverity.SEVERE, urgency = null, certainty = null, category = AlertCategory.WARNING,
+        onset = Instant.parse("2026-01-16T12:00:00Z"), ends = Instant.parse("2026-01-17T02:00:00Z"),
+    )
+
+    @Test
+    fun floodChipShowsAtTwentyNotNineteen() {
+        // The rule itself, on hand-built risks: quiet weeks show nothing.
+        assertFalse(StormV2.floodVisible(FloodRisk(OutageLevel.LOW, 19, listOf(FloodFactor(FloodFactor.Kind.RAIN_TOTAL, 30.0)))))
+        assertTrue(StormV2.floodVisible(FloodRisk(OutageLevel.ELEVATED, 20, listOf(FloodFactor(FloodFactor.Kind.RAIN_TOTAL, 30.0)))))
+        // An alert product forces the chip even on a low score (the model floors at >= 25; this
+        // pins the OR half of the rule for the day the floors ever move).
+        assertTrue(StormV2.floodVisible(FloodRisk(OutageLevel.LOW, 5, listOf(FloodFactor(FloodFactor.Kind.ALERT, 25.0, "Flood Advisory")), "Flood Advisory")))
+        // Through the real model: 30 mm ramps to 19 (hidden), 31.25 mm lands exactly on 20.
+        assertNull(StormV2.floodFor(rainDay(30.0), emptyList(), emptyList(), emptyList(), floodZone, null))
+        assertEquals(20, StormV2.floodFor(rainDay(31.25), emptyList(), emptyList(), emptyList(), floodZone, null)?.score)
+    }
+
+    @Test
+    fun alertProductForcesTheFloodChipOnADryDay() {
+        // No rain story at all...
+        assertNull(StormV2.floodFor(rainDay(2.0), emptyList(), emptyList(), emptyList(), floodZone, null))
+        // ...but a Flood Warning covering the app's 06:00→06:00 day drives the chip, quoted.
+        val risk = StormV2.floodFor(rainDay(2.0), emptyList(), emptyList(), listOf(floodWarning()), floodZone, null)
+        assertEquals("Flood Warning", risk?.alertEvent)
+        assertEquals(OutageLevel.VERY_HIGH, risk?.level) // the 85 floor
+    }
+
+    @Test
+    fun nearestGaugeWithinFifteenKmFeedsTheModel() {
+        fun gauge(km: Double, changeFt: Double?) = RiverGauge("s$km", "GAUGE", km, heightChangeFt = changeFt)
+        // 14 km: yes, converted from USGS feet to the metres the model reads.
+        assertEquals(0.3048, StormV2.riverChange6hM(listOf(gauge(14.0, 1.0)))!!, 1e-9)
+        // 16 km: no — beyond it, a gauge says little about the water here.
+        assertNull(StormV2.riverChange6hM(listOf(gauge(16.0, 1.0))))
+        assertEquals(0.1524, StormV2.riverChange6hM(listOf(gauge(14.0, 1.0), gauge(4.1, 0.5)))!!, 1e-9) // nearest wins
+        assertNull(StormV2.riverChange6hM(emptyList()))                       // river data off
+        assertNull(StormV2.riverChange6hM(listOf(gauge(5.0, null))))          // no change reading
+        // The signal reaches the score: +15 for 0.3-0.6 m/6h over the rain-only 20.
+        val risk = StormV2.floodFor(rainDay(31.25), emptyList(), emptyList(), emptyList(), floodZone, 0.4572)
+        assertEquals(35, risk?.score)
+        assertTrue(risk != null && StormV2.floodVisible(risk))
+    }
+
+    @Test
+    fun floodDotRidesTheMorningRowsUnderTheSameRule() {
+        // A 30 mm day with nothing else notable: quiet week, no row at all.
+        assertTrue(StormV2.mornings(listOf(rainDay(30.0)), emptyList(), floodZone).isEmpty())
+        // Same day with the warning out: the morning exists, carrying the flood risk.
+        val mornings = StormV2.mornings(listOf(rainDay(30.0)), emptyList(), floodZone, alerts = listOf(floodWarning()))
+        val morning = mornings[floodDay]
+        assertNotNull(morning)
+        assertEquals("Flood Warning", morning.flood?.alertEvent)
+        assertNull(morning.school) // nothing else about it is notable
+    }
+
+    @Test
+    fun floodWhyLinesCarryUnits() {
+        val f = UnitFormatter(UnitSystem.METRIC)
+        // mm like the outage chip's describe; m/6h for the river; the ALERT kind quotes the event.
+        assertEquals("30.0 mm — a heavy rain total for the day", describeFlood(FloodFactor(FloodFactor.Kind.RAIN_TOTAL, 30.0), f))
+        assertEquals("0.3 m in 6 h — the nearby river climbing fast", describeFlood(FloodFactor(FloodFactor.Kind.RIVER_RISING, 0.3048), f))
+        assertEquals("Flash Flood Warning — a flood product is issued for the area", describeFlood(FloodFactor(FloodFactor.Kind.ALERT, 90.0, "Flash Flood Warning"), f))
+        assertEquals("a flood product is issued for the area", describeFlood(FloodFactor(FloodFactor.Kind.ALERT, 90.0), f))
     }
 }

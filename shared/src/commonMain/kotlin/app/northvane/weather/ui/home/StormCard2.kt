@@ -35,7 +35,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.northvane.core.model.DailyForecast
 import app.northvane.core.model.HourlyForecast
+import app.northvane.core.model.ObservedDay
 import app.northvane.core.model.OutageRisk
+import app.northvane.core.model.WeatherAlert
 import app.northvane.core.model.WeatherCondition
 import app.northvane.core.outlook.ClosureBand
 import app.northvane.core.outlook.ClosureRisk
@@ -44,11 +46,15 @@ import app.northvane.core.outlook.DriveAbility
 import app.northvane.core.outlook.DriveLevel
 import app.northvane.core.outlook.DriveReport
 import app.northvane.core.outlook.DriveWindow
+import app.northvane.core.outlook.FloodFactor
+import app.northvane.core.outlook.FloodRisk
+import app.northvane.core.outlook.FloodRiskModel
 import app.northvane.core.outlook.PrecipKind
 import app.northvane.core.outlook.StormSummary
 import app.northvane.core.outlook.StormV2Text
 import app.northvane.core.time.*
 import app.northvane.core.util.UnitFormatter
+import app.northvane.core.water.RiverGauge
 import app.northvane.ui.WeatherIcon
 import app.northvane.weather.ui.TimeFormat
 import app.northvane.weather.ui.components.WeatherCard
@@ -79,10 +85,12 @@ class StormV2View(
     val school: ClosureRisk?,
     val stores: ClosureRisk?,
     val drive: DriveReport?,
+    /** That morning's flood risk, or null on a quiet week — see [StormV2.floodVisible]. */
+    val flood: FloodRisk? = null,
 )
 
-/** One day of the 7-day expander: what its morning does to doors and roads (issue #26). */
-class MorningV2(val school: ClosureRisk?, val stores: ClosureRisk?, val drive: DriveWindow?)
+/** One day of the 7-day expander: what its morning does to doors, roads and water (issue #26). */
+class MorningV2(val school: ClosureRisk?, val stores: ClosureRisk?, val drive: DriveWindow?, val flood: FloodRisk? = null)
 
 /**
  * The 36 h scan behind the v2 card (issue #26): a storm is "coming" when the scan's totals reach
@@ -96,6 +104,16 @@ object StormV2 {
     const val GUST_KPH = 64.0      // 40 mph gust
     const val SLOW_GUST_KPH = 40   // 25 mph, the wind-persistence floor
     const val SCAN_HOURS = 36
+
+    /** Flood chip floor: below this score, with no flood product out, the week is quiet —
+     *  the chip stays hidden, same as the web's cockpit will do. */
+    const val FLOOD_CHIP_SCORE = 20
+
+    /** A gauge farther than this says little about the water here (TideOutlook.NEARBY_KM's rule). */
+    const val FLOOD_GAUGE_MAX_KM = 15.0
+
+    /** USGS reports height in feet; the flood model reads metres. */
+    private const val M_PER_FT = 0.3048
 
     /** Hours whose end is still inside the next [SCAN_HOURS] h, in time order. */
     fun window(hours: List<HourlyForecast>, now: Instant): List<HourlyForecast> = hours
@@ -147,6 +165,35 @@ object StormV2 {
         else -> a // ties keep the earlier run
     }
 
+    /**
+     * The flood chip's visibility rule, in one place for the chip row and the morning dots:
+     * show only when score >= 20 OR an alert product drove the answer — quiet weeks show
+     * nothing, same as the web will.
+     */
+    fun floodVisible(risk: FloodRisk): Boolean = risk.score >= FLOOD_CHIP_SCORE || risk.alertEvent != null
+
+    /** Estimate the day's [FloodRisk] with the chip rule applied: null when there is no story. */
+    fun floodFor(
+        day: DailyForecast,
+        hours: List<HourlyForecast>,
+        history: List<ObservedDay>,
+        alerts: List<WeatherAlert>,
+        zone: ZoneId,
+        riverChange6hM: Double?,
+    ): FloodRisk? =
+        // The model self-guards thin history (<4 prior days stay silent), so callers can pass
+        // whatever ACIS history is cached.
+        FloodRiskModel.estimate(day, hours, history, alerts, zone, riverChange6hM).takeIf { floodVisible(it) }
+
+    /**
+     * The [riverChange6hM] the flood model reads: the 6-hour stage change, in metres, of the
+     * nearest gauge within [maxKm] — a farther one says little about the water here. Null when
+     * river data is off, the nearest gauge is too far, or it reports no change.
+     */
+    fun riverChange6hM(gauges: List<RiverGauge>, maxKm: Double = FLOOD_GAUGE_MAX_KM): Double? =
+        gauges.filter { it.distanceKm <= maxKm }.minByOrNull { it.distanceKm }
+            ?.heightChangeFt?.let { it * M_PER_FT }
+
     /** The v2 card's data, or null when no storm is coming (the card stays the quiet totals). */
     fun view(
         hourly: List<HourlyForecast>,
@@ -155,6 +202,9 @@ object StormV2 {
         zone: ZoneId,
         now: Instant,
         showOutage: Boolean,
+        history: List<ObservedDay> = emptyList(),
+        alerts: List<WeatherAlert> = emptyList(),
+        riverChange6hM: Double? = null,
     ): StormV2View? {
         val hours = window(hourly, now)
         if (hours.isEmpty() || !coming(hours)) return null
@@ -173,6 +223,9 @@ object StormV2 {
         }
         val driveHours = hourly.filter { it.time.atZone(zone).toLocalDate() == dayDate }
         val drive = day?.takeIf { driveHours.isNotEmpty() }?.let { DriveAbility.report(dayDate, driveHours, zone) }
+        // The flood chip speaks for the same morning: all the hours, since the model windows them
+        // to the day itself, and the day can trail past the 36 h scan.
+        val flood = day?.let { floodFor(it, hourly, history, alerts, zone, riverChange6hM) }
         return StormV2View(
             now = now,
             strip = strip,
@@ -183,15 +236,24 @@ object StormV2 {
             school = school,
             stores = stores,
             drive = drive,
+            flood = flood,
         )
     }
 
     /**
-     * Notable mornings for the 7-day expander: closures worth a line (visible) and a commute
-     * the roads made at least "caution". Days with nothing to say are absent. Cheap enough to
-     * run for every forecast day (a scan of the hours per day).
+     * Notable mornings for the 7-day expander: closures worth a line (visible), a commute
+     * the roads made at least "caution", and flood days under the chip rule. Days with
+     * nothing to say are absent. Cheap enough to run for every forecast day (a scan of the
+     * hours per day).
      */
-    fun mornings(daily: List<DailyForecast>, hourly: List<HourlyForecast>, zone: ZoneId): Map<LocalDate, MorningV2> =
+    fun mornings(
+        daily: List<DailyForecast>,
+        hourly: List<HourlyForecast>,
+        zone: ZoneId,
+        history: List<ObservedDay> = emptyList(),
+        alerts: List<WeatherAlert> = emptyList(),
+        riverChange6hM: Double? = null,
+    ): Map<LocalDate, MorningV2> =
         daily.mapNotNull { day ->
             val school = Closures.school(day, hourly, day.morningIce, zone).takeIf { it.visible }
             val adjacent = daily.filter { it != day && (it.date == day.date.plusDays(1) || it.date == day.date.minusDays(1)) }
@@ -199,7 +261,8 @@ object StormV2 {
             val drive = DriveAbility.report(day.date, hourly.filter { it.time.atZone(zone).toLocalDate() == day.date }, zone)
                 .windows.firstOrNull { it.name == DriveWindow.Name.MORNING }
                 ?.takeIf { it.level >= DriveLevel.CAUTION }
-            if (school == null && stores == null && drive == null) null else day.date to MorningV2(school, stores, drive)
+            val flood = floodFor(day, hourly, history, alerts, zone, riverChange6hM)
+            if (school == null && stores == null && drive == null && flood == null) null else day.date to MorningV2(school, stores, drive, flood)
         }.toMap()
 }
 
@@ -395,13 +458,19 @@ private class RiskChipUi(
     val why: List<String>,
 )
 
-/** The risk chips row: outage, closures, drive-ability; a tapped chip expands its why-list. */
+/** The risk chips row: outage, flood, closures, drive-ability; a tapped chip expands its why-list. */
 @Composable
 private fun StormRiskChips(v: StormV2View, open: String?, onToggle: (String) -> Unit, f: UnitFormatter) {
     val worstDrive = v.drive?.windows?.maxByOrNull { it.level.ordinal }?.takeIf { it.level != DriveLevel.GOOD }
     val chips = buildList {
         v.outage?.let {
             add(RiskChipUi("outage", "Power outage", it.level.label, outageColor(it.level), it.factors.map { x -> describe(x, f) }))
+        }
+        // Flood risk sits right behind the outage chip on the same four-level ladder (and reuses
+        // the outage colors). Visibility rule (applied in StormV2.floodFor): show only when
+        // score >= 20 OR alertEvent != null — quiet weeks show nothing, same as the web will.
+        v.flood?.let {
+            add(RiskChipUi("flood", "Flood risk", StormV2Text.floodLevel(it.level), outageColor(it.level), it.factors.map { x -> describeFlood(x, f) }))
         }
         v.school?.let {
             add(RiskChipUi("school", StormV2Text.CLOSURE_SCHOOL_TITLE, StormV2Text.schoolBand(it.band), closureColor(it.band), it.factors.map { x -> StormV2Text.closureFactor(x.kind) }))
@@ -452,11 +521,32 @@ private fun StormRiskChips(v: StormV2View, open: String?, onToggle: (String) -> 
     }
 }
 
+/**
+ * The flood chip's why-line: [StormV2Text.floodReason] with its value in front, unit-formatted
+ * like [describe] does for the outage chip. The alert kind quotes the event (FloodRisk says the
+ * chips quote it); the river value comes out in m/6h, the rain values in mm.
+ */
+internal fun describeFlood(factor: FloodFactor, f: UnitFormatter): String {
+    val reason = StormV2Text.floodReason(factor.kind)
+    val value = when (factor.kind) {
+        FloodFactor.Kind.ALERT -> factor.detail
+        FloodFactor.Kind.RAIN_TOTAL -> f.precipitation(factor.value)
+        FloodFactor.Kind.RAIN_RATE -> factor.value?.let { "${f.precipitation(it)}/h" }
+        FloodFactor.Kind.ANTECEDENT -> f.precipitation(factor.value)
+        FloodFactor.Kind.FROZEN_RUNOFF -> f.temperature(factor.value)
+        FloodFactor.Kind.RIVER_RISING -> factor.value?.let { "${f.height(it)} in 6 h" }
+    }
+    return if (value == null) reason else "$value — $reason"
+}
+
 /** The 7-day expander's storm-v2 rows (issue #26): the morning's doors and roads, compact. */
 @Composable
 internal fun MorningV2Rows(morning: MorningV2?) {
     morning ?: return
     val rows = buildList {
+        // The flood dot leads the row, as the chip leads the doors behind the outage; it is only
+        // ever set under the chip's rule (StormV2.floodVisible), so quiet weeks show nothing.
+        morning.flood?.let { add(("Flood risk" to StormV2Text.floodLevel(it.level)) to outageColor(it.level)) }
         morning.school?.let { add((StormV2Text.CLOSURE_SCHOOL_TITLE to StormV2Text.schoolBand(it.band)) to closureColor(it.band)) }
         morning.stores?.let { add((StormV2Text.CLOSURE_STORES_TITLE to StormV2Text.storesBand(it.band)) to closureColor(it.band)) }
         morning.drive?.let { add((StormV2Text.driveWindow(it.name) to StormV2Text.driveVerdict(it.level)) to driveColor(it.level)) }

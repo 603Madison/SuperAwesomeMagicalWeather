@@ -231,12 +231,26 @@ private fun HomeContent(
         }
     }
     // Issue #26: when the hourly numbers say a storm is coming, the totals card upgrades to the
-    // storm cockpit; the 7-day expander shows the same mornings' closures and roads.
-    val stormV2 = remember(snapshot, storm, zone, state.settings.outageRiskEnabled) {
-        if (storm != null) snapshot?.let { StormV2.view(it.hourly, it.daily, storm, zone, kotlin.time.Clock.System.now(), state.settings.outageRiskEnabled) } else null
+    // storm cockpit; the 7-day expander shows the same mornings' closures and roads. The flood
+    // chip rides along: whatever ACIS history is cached (the model self-guards thin history),
+    // the snapshot's alerts, and the 6 h stage change of the nearest gauge within 15 km while
+    // river data is on.
+    val riverChange6hM = if (state.settings.waterEnabled) StormV2.riverChange6hM(listOfNotNull(snapshot?.water?.river)) else null
+    val stormV2 = remember(snapshot, storm, zone, state.settings.outageRiskEnabled, riverChange6hM) {
+        if (storm != null) snapshot?.let {
+            StormV2.view(
+                it.hourly, it.daily, storm, zone, kotlin.time.Clock.System.now(), state.settings.outageRiskEnabled,
+                history = it.history?.days.orEmpty(), alerts = it.alerts, riverChange6hM = riverChange6hM,
+            )
+        } else null
     }
-    val mornings = remember(snapshot, zone, state.settings.stormEnabled) {
-        if (state.settings.stormEnabled) snapshot?.let { StormV2.mornings(it.daily, it.hourly, zone) }.orEmpty() else emptyMap()
+    val mornings = remember(snapshot, zone, state.settings.stormEnabled, riverChange6hM) {
+        if (state.settings.stormEnabled) snapshot?.let {
+            StormV2.mornings(
+                it.daily, it.hourly, zone,
+                history = it.history?.days.orEmpty(), alerts = it.alerts, riverChange6hM = riverChange6hM,
+            )
+        }.orEmpty() else emptyMap()
     }
     val time = remember(zone) { TimeFormat(zone, is24) }
     var openGlance by rememberSaveable { mutableStateOf<Glance?>(null) }
