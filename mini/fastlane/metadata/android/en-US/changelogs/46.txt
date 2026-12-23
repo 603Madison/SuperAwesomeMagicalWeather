@@ -1,0 +1,1 @@
+The web app's risk cards stopped crying wolf (black ice, frost and closure thresholds recalibrated). Mini itself is unchanged.
