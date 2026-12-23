@@ -45,6 +45,9 @@ object CacheTtl {
     const val AURORA_MS = 3L * 60 * 60 * 1000
     const val GEO_MS = 24L * 60 * 60 * 1000
 
+    /** Gridded layer fields (docs/server-api.md /api/field): the model runs change slowly. */
+    const val FIELD_MS = 15L * 60 * 1000
+
     /** Home-lab refresh: WeeWX answers are cached 2 minutes (docs/server-api.md, /api/current). */
     const val WEEWX_MS = 2L * 60 * 1000
 

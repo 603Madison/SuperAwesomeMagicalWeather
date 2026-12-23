@@ -1,8 +1,10 @@
 package com.weather.server
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
@@ -33,6 +35,39 @@ data class GeoBody(val results: List<GeoResult>)
 
 @Serializable
 data class NowcastBody(val time: List<Long>, val precipMm: List<Double>, val snowCm: List<Double>)
+
+/** One /api/field variable: the Open-Meteo hourly keys and the units the contract promises. */
+data class FieldSpec(val key: String, val hourly: List<String>, val units: String, val directionKey: String?)
+
+/** The values (and optional wind directions) read back from one multi-point answer. */
+data class FieldFetch(val values: List<Double?>, val directions: List<Double?>?)
+
+/** The /api/field response: a row-major grid from the northern edge, metric, with its range. */
+@Serializable
+data class FieldBody(
+    @SerialName("var") val variable: String,
+    val units: String,
+    val nx: Int,
+    val ny: Int,
+    val bbox: List<Double>,
+    val hoursAhead: Int,
+    val values: List<Double?>,
+    val directions: List<Double?>?,
+    val min: Double,
+    val max: Double,
+    val source: String,
+)
+
+object Fields {
+    val SPECS: Map<String, FieldSpec> = linkedMapOf(
+        "wind" to FieldSpec("wind", listOf("wind_speed_10m", "wind_direction_10m"), "km/h", "wind_direction_10m"),
+        "gusts" to FieldSpec("gusts", listOf("wind_gusts_10m"), "km/h", null),
+        "temp" to FieldSpec("temp", listOf("temperature_2m"), "°C", null),
+        "rh" to FieldSpec("rh", listOf("relative_humidity_2m"), "%", null),
+        "pressure" to FieldSpec("pressure", listOf("pressure_msl"), "hPa", null),
+        "clouds" to FieldSpec("clouds", listOf("cloud_cover"), "%", null),
+    )
+}
 
 @Serializable
 data class AirCurrent(
@@ -102,6 +137,39 @@ object OpenMeteo {
         }
             // NWS covers the US and Canada best: list those first (as the mobile apps do).
             .sortedBy { if (it.countryCode == "US" || it.countryCode == "CA") 0 else 1 }
+
+    /**
+     * A gridded scalar field over a bounding box (docs/server-api.md /api/field), from
+     * Open-Meteo's multi-point POST. Coordinates are sent row-major, top (maxLat) first, so the
+     * answer rebuilds rows by position. One request per layer frame; the model data itself
+     * updates hourly, so this is cheap to cache.
+     */
+    suspend fun field(upstream: Upstream, spec: FieldSpec, lats: List<Double>, lons: List<Double>, hoursAhead: Int): FieldFetch {
+        val body = buildString {
+            append("{\"latitude\":[")
+            lats.joinTo(this) { "%.4f".format(Locale.ROOT, it) }
+            append("],\"longitude\":[")
+            lons.joinTo(this) { "%.4f".format(Locale.ROOT, it) }
+            append("],\"hourly\":[")
+            spec.hourly.joinTo(this) { "\"$it\"" }
+            append("],\"forecast_hours\":").append((hoursAhead + 2).coerceAtMost(360)).append("}")
+        }
+        val answer = upstream.postJson("$OPEN_METEO_BASE/v1/forecast", body)
+        return FieldFetch(
+            values = parseFieldPoints(answer, spec.hourly.first(), hoursAhead),
+            directions = spec.directionKey?.let { parseFieldPoints(answer, it, hoursAhead) },
+        )
+    }
+
+    /** Multi-location answers are a JSON array in request order; a single point may come as an object. */
+    internal fun parseFieldPoints(element: JsonElement, key: String, hoursAhead: Int): List<Double?> {
+        val locations = if (element is JsonArray) element.toList() else listOf(element)
+        return locations.map { location ->
+            val series = location.asObj()?.obj("hourly")?.arr(key) ?: return@map null
+            (series.getOrNull(hoursAhead) as? JsonPrimitive)
+                ?.takeIf { !it.isString && it != JsonNull }?.doubleOrNull
+        }
+    }
 
     /** Rain and snow for the next two hours in 15-minute steps (mobile nowcast/Nowcast.kt). */
     suspend fun nowcast(upstream: Upstream, lat: Double, lon: Double): NowcastBody {

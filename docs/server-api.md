@@ -235,6 +235,30 @@ state in WorkManager).
   Push 404/410 removes the subscription; other failures retry at most 2 more ticks. No upstream
   calls beyond the cached ones.
 
+### GET /api/field — gridded weather layers (windy-style)
+Serves coarse scalar fields for the radar page's optional overlays. Backed by
+`https://api.open-meteo.com/v1/forecast` with comma-separated multi-point coordinates (the same
+keyless API family the nowcast already uses); the server samples a lattice over the requested
+bounding box and returns it row-major from the northern edge.
+
+Params: `var` one of `wind`, `gusts`, `temp`, `rh`, `pressure`, `clouds`;
+`bbox=minLon,minLat,maxLon,maxLat` (must be within ±60° lon of real data range; lat clamped
+-89..89); `hoursAhead` 0..120 (default 0 — which forecast hour to read); `res` grid width 8..24
+(default 18; the lattice is res × round(res·latSpan/lonSpan·aspect-corrected), ≤400 points).
+
+→ `{"var":"wind","units":"km/h","nx":18,"ny":12,"bbox":[-72.5,41.2,-70.6,43.4],
+"hoursAhead":0,"values":[43.1,...],"directions":[230,...]|null,"min":8.2,"max":61.4,
+"source":"open-meteo"}`
+
+- `directions` (wind from, degrees) only for `wind`; `units`: km/h (wind/gusts), °C (temp), %
+  (rh/clouds), hPa (pressure). Values stay metric; the SPA formats per its unit setting.
+- 400 `bad_request` on unknown var / malformed bbox; clamped `res` and `hoursAhead`.
+- Cache 15 min keyed by var + rounded bbox + hoursAhead bucket. No new CSP hosts: browsers only
+  ever talk to the server.
+- The SPA renders these as an `L.imageOverlay` canvas (bilinear-upscaled, per-variable color
+  ramp) under the reflectivity, plus a direction-arrow quiver for `wind`; palette legends live
+  client-side (`web/src/lib/layerColors.ts`), mirroring the dBZ legend's card style.
+
 ## Environment variables (server)
 
 | Variable | Default | Meaning |
