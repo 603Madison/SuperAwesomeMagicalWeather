@@ -5,6 +5,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.11.2] - 2026-12-23
+
+### Changed
+- **The risk cards stopped crying wolf** (owner feedback: ice/frost cards popping several times a week "when the conditions aren't actually that bad"). A damp evening plus a 29 °F clear morning is now just that — no black-ice panel: residual wetness needs real water (≥0.04 in) and a real freeze to claim ice, and frost needs an actual freeze. School and store closure calls no longer cascade off a lone "possible" ice mention, the flood chip's floor rose to match, and tonight's frost line only appears when the frost is real or the freeze is hard. Same numbers on the phone and the web, pinned by new golden vectors (model 4), so neither side can drift back to jumpy.
+
 ## [2.11.1] - 2026-12-23
 
 ### Changed
