@@ -5,6 +5,15 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.11.0] - 2026-12-23
+
+### Added
+- **Weather layers on the web's radar, Windy-style**: a Layers menu adds wind, gusts, temperature, humidity, pressure and cloud fields over the map — smooth colour ramps, direction arrows and animated particle streaks for the wind (silent under reduced-motion), with their own legend and Open-Meteo attribution. Scrub into the future and the field follows the forecast hour; pan or zoom and it re-samples the model. The server serves the grids fresh from the same keyless Open-Meteo API the nowcast uses (new /api/field).
+
+### Fixed
+- **Storm cards stop under-reading**: when NWS's grid goes quiet (zeroed precipitation) but the forecast prose promises amounts, both the phone and the web now take the larger, prose-backed numbers — Barrington NH's "1 and 2 inches possible" shows ~2 in on the cockpit instead of a fraction of it.
+- **Power-outage risk calmed down**: wind alone never rates "very high" any more — that rung needs ice, wet snow, thunder, soaked ground, heat or an alert beside it — and bare-tree winter wind is scored 15% lighter. Portsmouth's 40 mph seacoast gusts now read "Elevated", not alarm, while an ice storm keeps its very-high. Five golden vectors pin the ladder on both platforms.
+
 ## [2.10.0] - 2026-12-23
 
 ### Added

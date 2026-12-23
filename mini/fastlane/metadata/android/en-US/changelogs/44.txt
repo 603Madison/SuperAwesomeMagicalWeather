@@ -1,0 +1,1 @@
+Web app: Windy-style weather layers on the radar (wind, gusts, temperature, humidity, pressure, clouds, with arrows and animated particles); storm cards that trust forecast prose when the NWS grid goes quiet; and a calmer power-outage score for wind-only days. Mini itself is unchanged.

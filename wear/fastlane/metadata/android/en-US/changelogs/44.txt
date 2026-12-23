@@ -1,0 +1,1 @@
+Web app: Windy-style weather layers on the radar; storm cards that trust forecast prose when the NWS grid goes quiet; calmer wind-only outage scores. The watch app is unchanged.
