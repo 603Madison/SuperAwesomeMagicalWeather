@@ -186,7 +186,21 @@ export function estimateOutage(day: DayPeriod, alerts: WeatherAlertItem[], zone:
 
   const scores = factors.map((f) => f.score).sort((a, b) => b - a);
   const rest = scores.slice(1).reduce((s, v) => s + v, 0);
-  const total = Math.min(Math.max((scores[0] ?? 0) + 0.3 * rest, 0), 100);
+  let total = Math.round(Math.min(Math.max((scores[0] ?? 0) + 0.3 * rest, 0), 100)); // the Kotlin rounds before the cap/trim
+  // Wind alone (plus explanatory notes) never tops out "very high" on this grid: bare
+  // winter nor'easters routinely hit 50 mph on the seacoast without bringing lines down the
+  // way an ice storm does. VERY_HIGH needs one physical co-factor alongside wind — ice, snow,
+  // thunder, saturated ground, heat, or an alert. (Owner request, 2026-12-23, after Portsmouth
+  // read VERY_HIGH on gusts-only Thursday; verbatim port of OutageEstimator.kt's windKinds/
+  // onlyWind block — explanatory leaves/ground notes stay outside windKinds, exactly as there.)
+  const windKinds: OutageFactorKind[] = ["gusts", "sustained_wind"];
+  const onlyWind = factors.length > 0 && factors.every((f) => windKinds.includes(f.factor.kind));
+  if (onlyWind && total >= 70) total = 69;
+  // Bare trees (the leaves-off season the estimator already models) shed gust damage too: a
+  // mild seasonal trim on wind-driven scores, so 40 mph January gusts sit at ELEVATED.
+  if (leaves < 0.2 && factors.some((f) => windKinds.includes(f.factor.kind))) {
+    total = Math.round(total * 0.85);
+  }
   const level: OutageLevel = total >= 70 ? "VERY_HIGH" : total >= 45 ? "HIGH" : total >= 20 ? "ELEVATED" : "LOW";
   const seen = new Set<string>();
   const ordered: OutageFactor[] = [];
@@ -196,7 +210,7 @@ export function estimateOutage(day: DayPeriod, alerts: WeatherAlertItem[], zone:
     seen.add(key);
     ordered.push(f.factor);
   }
-  return { level, score: Math.round(total), factors: ordered, leafCover: leaves, hasRisk: ordered.some((f) => !EXPLANATORY.includes(f.kind)) };
+  return { level, score: total, factors: ordered, leafCover: leaves, hasRisk: ordered.some((f) => !EXPLANATORY.includes(f.kind)) };
 }
 
 /** ForecastSections.kt describe(OutageFactor) — labels verbatim. */

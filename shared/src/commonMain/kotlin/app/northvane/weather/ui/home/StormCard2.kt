@@ -80,6 +80,8 @@ class StormV2View(
     /** Longest gust runs at 40 and 64 km/h, strongest threshold last. */
     val gustRuns: List<GustRun>,
     val maxGustKph: Double?,
+    /** The totals row's numerals: [StormV2.totals], the daily-aware best estimate (see Barrington note there). */
+    val totals: StormV2Totals,
     /** The morning the risk chips speak for: outage, closures, roads. */
     val outage: OutageRisk?,
     val school: ClosureRisk?,
@@ -91,6 +93,12 @@ class StormV2View(
 
 /** One day of the 7-day expander: what its morning does to doors, roads and water (issue #26). */
 class MorningV2(val school: ClosureRisk?, val stores: ClosureRisk?, val drive: DriveWindow?, val flood: FloodRisk? = null)
+
+/**
+ * The cockpit's totals numerals (rain/snow/ice, mm): per hazard the event's best estimate from
+ * [StormV2.totals] — never less than what the 7-day expander shows for the same days.
+ */
+data class StormV2Totals(val rainMm: Double, val snowMm: Double, val iceMm: Double)
 
 /**
  * The 36 h scan behind the v2 card (issue #26): a storm is "coming" when the scan's totals reach
@@ -194,6 +202,25 @@ object StormV2 {
         gauges.filter { it.distanceKm <= maxKm }.minByOrNull { it.distanceKm }
             ?.heightChangeFt?.let { it * M_PER_FT }
 
+    /**
+     * The totals row's numerals: per hazard the max of the [StormSummary]'s hourly event totals
+     * and the sum of the DAILY entries for the storm's covered days. WHY (Barrington NH,
+     * 2026-12-23): NWS gridpoint quantitativePrecipitation can be null or zeroed while the period
+     * text promises "rainfall amounts between 1 and 2 inches possible" — core fills the daily
+     * entries from that prose (GridData.enrichFromText), but StormTotals.fromHours still sums the
+     * silent hourly series, so the cockpit read LESS than the day+night expander. When the
+     * daily-sourced total wins it is the event's best estimate. Rain skips snow-bearing days, the
+     * same split StormTotals.fromDays makes (2.5 mm of depth); the strip and wind meter keep the
+     * raw hourly shape. web/src/lib/storm.ts stormWatch mirrors this rule.
+     */
+    fun totals(storm: StormSummary, daily: List<DailyForecast>): StormV2Totals {
+        val covered = storm.days.mapNotNull { date -> daily.firstOrNull { it.date == date } }
+        val rain = maxOf(storm.rainMm, covered.filter { (it.snowMm ?: 0.0) < 2.5 }.sumOf { it.precipitationMm ?: 0.0 })
+        val snow = maxOf(storm.snowMm, covered.sumOf { it.snowMm ?: 0.0 })
+        val ice = maxOf(storm.iceMm, covered.sumOf { it.iceMm ?: 0.0 })
+        return StormV2Totals(rain, snow, ice)
+    }
+
     /** The v2 card's data, or null when no storm is coming (the card stays the quiet totals). */
     fun view(
         hourly: List<HourlyForecast>,
@@ -232,6 +259,7 @@ object StormV2 {
             window = line,
             gustRuns = listOfNotNull(gustRun(hours, SLOW_GUST_KPH), gustRun(hours, GUST_KPH.toInt())),
             maxGustKph = hours.maxOfOrNull { it.windGustKph ?: 0.0 }?.takeIf { it > 0 },
+            totals = totals(storm, daily),
             outage = outage,
             school = school,
             stores = stores,
@@ -321,7 +349,7 @@ internal fun StormCard2(storm: StormSummary, v: StormV2View, f: UnitFormatter, t
             }
         }
         StormTimeline(v, time)
-        StormTotalsRow(storm, v, f)
+        StormTotalsRow(v, f)
         StormWindMeter(v, f, time)
         StormRiskChips(v, openChip, onToggle = { key -> openChip = if (openChip == key) null else key }, f)
         Note("Totals from the NWS forecast; they change as the storm nears.", modifier = Modifier.padding(top = 6.dp))
@@ -406,13 +434,15 @@ private fun barHeight(value: Double, max: Double): Dp =
 private fun Bar(height: Dp, color: Color) =
     Box(Modifier.width(14.dp).height(height).clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)).background(color))
 
-/** Big numerals with units, one per hazard that adds up. */
+/** Big numerals with units, one per hazard that adds up — the [StormV2.totals] best estimate
+ *  (daily-aware when the grid is silent), not the raw hourly event sums. */
 @Composable
-private fun StormTotalsRow(storm: StormSummary, v: StormV2View, f: UnitFormatter) {
+private fun StormTotalsRow(v: StormV2View, f: UnitFormatter) {
+    val totals = v.totals
     val items = listOfNotNull(
-        storm.snowMm.takeIf { it >= 1.0 }?.let { "Snow" to f.snow(it) },
-        storm.rainMm.takeIf { it >= 0.5 }?.let { "Rain" to f.precipitation(it) },
-        storm.iceMm.takeIf { it >= 0.1 }?.let { "Ice" to f.precipitation(it) },
+        totals.snowMm.takeIf { it >= 1.0 }?.let { "Snow" to f.snow(it) },
+        totals.rainMm.takeIf { it >= 0.5 }?.let { "Rain" to f.precipitation(it) },
+        totals.iceMm.takeIf { it >= 0.1 }?.let { "Ice" to f.precipitation(it) },
         v.maxGustKph?.let { "Gusts" to f.windSpeed(it) },
     )
     if (items.isEmpty()) return

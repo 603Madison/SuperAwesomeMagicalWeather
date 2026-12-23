@@ -95,7 +95,7 @@ export function Outlook() {
   const homeGroup: ReactNode[] = [];
   // A hot storm trigger (lib/storm.ts) puts the full v2 card atop the Home band; quiet days stay
   // with the Week-ahead strip below (fallback=false: no duplicate totals card on this page).
-  const stormOn = !!(forecast && stormWatch(forecast.hourly, zone).triggered);
+  const stormOn = !!(forecast && stormWatch(forecast.hourly, forecast.daily, zone).triggered);
   if (forecast && stormOn) {
     homeGroup.push(
       <div key="storm2" className="col-12">

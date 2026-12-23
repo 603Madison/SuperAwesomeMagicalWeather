@@ -52,12 +52,14 @@ export function stormTotals(hourly: HourPeriod[], daily: DayPeriod[], timeZone: 
     let snow = 0;
     let ice = 0;
     let gust: number | null = null;
+    const touched = new Set<string>();
     for (const h of inWindow) {
       const snowCm = h.snowCm ?? 0;
       const iceMm = h.iceMm ?? 0;
       if (snowCm < 0.05 && iceMm < 0.05) rain += h.precipMm ?? 0;
       snow += snowCm;
       ice += iceMm;
+      touched.add(h.start.slice(0, 10));
       if (h.windGustKph != null && (gust == null || h.windGustKph > gust)) gust = h.windGustKph;
     }
     // Whole days past the hourly's reach: add their daily totals (the boundary day stays with
@@ -69,9 +71,28 @@ export function stormTotals(hourly: HourPeriod[], daily: DayPeriod[], timeZone: 
       rain += d.precipMm ?? 0;
       snow += d.snowCm ?? 0;
       ice += d.iceMm ?? 0;
+      touched.add(d.date);
       if (d.maxGustKph != null && (gust == null || d.maxGustKph > gust)) gust = d.maxGustKph;
     }
-    windows.push({ label: `${hours} h`, rainMm: rain, snowCm: snow, iceMm: ice, gustKph: gust });
+    // The same best-estimate max rule the storm cockpit uses (stormWatch, the Barrington case:
+    // a silent grid hourly against text-backed daily entries). The quiet card shows the daily
+    // sum when it wins, so the fallback never reads less than the expander either.
+    let dRain = 0;
+    let dSnow = 0;
+    let dIce = 0;
+    for (const d of daily) {
+      if (!touched.has(d.date)) continue;
+      dSnow += d.snowCm ?? 0;
+      dIce += d.iceMm ?? 0;
+      dRain += (d.snowCm ?? 0) < 0.25 ? d.precipMm ?? 0 : 0; // fromDays split: a snow day's liquid is snow, not rain
+    }
+    windows.push({
+      label: `${hours} h`,
+      rainMm: Math.max(rain, dRain),
+      snowCm: Math.max(snow, dSnow),
+      iceMm: Math.max(ice, dIce),
+      gustKph: gust,
+    });
   }
 
   const anyPrecip = windows.some(
@@ -90,35 +111,79 @@ export const STORM2_HOURS = 36;
 export interface StormWatch {
   /** The future hourly slice (≤36 h, chronological) every storm-v2 surface reads. */
   hours: HourPeriod[];
-  /** Next-36 h totals, contract units (snow cm, liquid/ice mm, gust kph). */
+  /** Next-36 h totals, contract units (snow cm, liquid/ice mm, gust kph). Per hazard these are
+   *  the event's BEST ESTIMATE — max of the hourly sums and the daily entries — see stormWatch.
+   *  The strip and wind meters keep the raw hourly shape; only the numerals change. */
   snowCm: number;
   liquidMm: number;
   iceMm: number;
+  /** Liquid not already carried by snow or ice — the totals row's Rain numeral, same max rule. */
+  rainMm: number;
   gustKph: number | null;
   triggered: boolean;
 }
 
-/** Totals over the next 36 h of /api/forecast hourly + the ≥-threshold trigger check. */
-export function stormWatch(hourly: HourPeriod[], timeZone: string | null | undefined): StormWatch {
+/** Rain an hour adds to the rain numeral: 0 once snow or ice is falling (the phone's StormV2.kt
+ *  rainOf; contract units: depth mm ≥ 0.5 → cm ≥ 0.05). */
+export function rainOfHour(h: HourPeriod): number {
+  if ((h.snowCm ?? 0) >= 0.05 || (h.iceMm ?? 0) >= 0.05) return 0;
+  return h.precipMm ?? 0;
+}
+
+/**
+ * Totals over the next 36 h of /api/forecast hourly, each hazard raised to per-hazard
+ * max(hourly sum, the sum of the DAILY entries for the dates the window touches) — the phone's
+ * StormV2.totals rule, mirrored (shared/.../ui/home/StormCard2.kt). WHY (Barrington NH,
+ * 2026-12-23): NWS gridpoint quantitativePrecipitation can be null/zeroed while the period text
+ * promises "rainfall amounts between 1 and 2 inches possible"; the server fills the daily
+ * entries from that prose (server/.../TextAmounts.kt, mirroring the mobile GridData.enrichFromText)
+ * but the hourly series stays grid-sourced, so a sums-of-hourly card read LESS than the
+ * day+night expander. The max keeps the hourly numbers when the grid speaks (hourly 30 > daily
+ * 12 → 30) and lets the daily best estimate win when it doesn't. Trigger thresholds are
+ * unchanged — they now test the best-estimate totals, so a prose-promised storm promotes the
+ * card instead of staying silent.
+ */
+export function stormWatch(hourly: HourPeriod[], daily: DayPeriod[], timeZone: string | null | undefined): StormWatch {
   const nowWall = nowWallMs(timeZone);
   // StormTotals' own future test: an hour counts when it hasn't fully elapsed and starts
   // inside the window.
   const hours = hourly.filter((h) => wallMs(h.start) + 3_600_000 > nowWall && wallMs(h.start) < nowWall + STORM2_HOURS * 3_600_000);
-  let snowCm = 0;
-  let liquidMm = 0;
-  let iceMm = 0;
+  let snowH = 0;
+  let liquidH = 0;
+  let iceH = 0;
+  let rainH = 0;
   let gustKph: number | null = null;
   for (const h of hours) {
-    snowCm += h.snowCm ?? 0;
-    liquidMm += h.precipMm ?? 0; // contract liquid (NWS quantitativePrecipitation), snow included
-    iceMm += h.iceMm ?? 0;
+    snowH += h.snowCm ?? 0;
+    liquidH += h.precipMm ?? 0; // contract liquid (NWS quantitativePrecipitation), snow included
+    iceH += h.iceMm ?? 0;
+    rainH += rainOfHour(h);
     if (h.windGustKph != null && (gustKph == null || h.windGustKph > gustKph)) gustKph = h.windGustKph;
   }
+  // The daily side of the max: /api/forecast carries text-backed precipMm/snowCm and day/night
+  // parts; sum the entries whose date the window touches. Rain skips snow-bearing days, the
+  // phone's StormTotals.fromDays split (depth 2.5 mm = 0.25 cm).
+  const touched = new Set(hours.map((h) => h.start.slice(0, 10)));
+  let snowD = 0;
+  let liquidD = 0;
+  let iceD = 0;
+  let rainD = 0;
+  for (const d of daily) {
+    if (!touched.has(d.date)) continue;
+    snowD += d.snowCm ?? 0;
+    liquidD += d.precipMm ?? 0;
+    iceD += d.iceMm ?? 0;
+    if ((d.snowCm ?? 0) < 0.25) rainD += d.precipMm ?? 0;
+  }
+  const snowCm = Math.max(snowH, snowD);
+  const liquidMm = Math.max(liquidH, liquidD);
+  const iceMm = Math.max(iceH, iceD);
   return {
     hours,
     snowCm,
     liquidMm,
     iceMm,
+    rainMm: Math.max(rainH, rainD),
     gustKph,
     triggered:
       snowCm >= STORM2_TRIGGER.snowCm ||

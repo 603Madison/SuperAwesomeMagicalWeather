@@ -45,7 +45,7 @@ export function StormCard2({ hourly, daily, alerts, history, rivers, f, timeZone
   fallback?: boolean;
   id?: string;
 }) {
-  const watch = useMemo(() => stormWatch(hourly, timeZone), [hourly, timeZone]);
+  const watch = useMemo(() => stormWatch(hourly, daily, timeZone), [hourly, daily, timeZone]);
   const bundles = useMemo(
     () => daily.slice(0, 3).map((d) => storm2Day(d, daily, hourly, alerts, history, timeZone, rivers)),
     [daily, hourly, alerts, history, timeZone, rivers],
@@ -71,9 +71,9 @@ export function StormCard2({ hourly, daily, alerts, history, rivers, f, timeZone
   const outage = morning?.outage.hasRisk ? morning.outage : null;
   const flood = morning && floodVisible(morning.flood) ? morning.flood : null;
   const maxGust = watch.gustKph ?? 0;
-  // Rain totals count liquid not already carried by the snow/ice bars (StormV2.kt rainOf,
-  // contract units: depth mm ≥ 0.5 → cm ≥ 0.05).
-  const rainOnly = watch.hours.reduce((s, h) => s + rainOf(h), 0);
+  // The numerals are the event's best estimate (lib/storm.ts stormWatch): per hazard the max of
+  // the hourly sums and the text-backed daily entries — the Barrington rule, mirrored from the
+  // phone's StormV2.totals. The strip above keeps the raw hourly shape.
 
   const chips: { key: ChipId; title: string; band: string; color: string; why: string[] }[] = [];
   if (outage) chips.push({ key: "outage", title: "Power outage", band: OUTAGE_LABELS[outage.level], color: OUTAGE_COLORS[outage.level], why: outage.factors.map((x) => describeOutageFactor(x, f)) });
@@ -87,7 +87,7 @@ export function StormCard2({ hourly, daily, alerts, history, rivers, f, timeZone
   return (
     <WeatherCard id={id} title={STORM_TRIGGER_TITLE} className="storm2-card">
       <div className="storm2-head">
-        <WeatherIcon condition={headIcon(watch.snowCm, watch.iceMm, rainOnly)} size={34} label="Incoming storm" />
+        <WeatherIcon condition={headIcon(watch.snowCm, watch.iceMm, watch.rainMm)} size={34} label="Incoming storm" />
         <p className="storm2-window">
           {span ? stormWindow(wallLabel(span.fromWall, today), wallLabel(span.toWall, today)) : "The storm is on the ground now"}
         </p>
@@ -95,7 +95,7 @@ export function StormCard2({ hourly, daily, alerts, history, rivers, f, timeZone
       <StormStrip strip={strip} today={today} nowWall={nowWallMs(timeZone)} f={f} />
       <div className="storm2-totals" role="group" aria-label="Storm totals">
         {watch.snowCm >= 0.1 && <Num label="Snow" dot={STORM_ICON_COLORS.snow} value={f.snow(watch.snowCm)} />}
-        {rainOnly >= 0.5 && <Num label="Rain" dot={STORM_ICON_COLORS.rain} value={f.precipitation(rainOnly)} />}
+        {watch.rainMm >= 0.5 && <Num label="Rain" dot={STORM_ICON_COLORS.rain} value={f.precipitation(watch.rainMm)} />}
         {watch.iceMm >= 0.1 && <Num label="Ice" dot={STORM_ICON_COLORS.ice} value={f.precipitation(watch.iceMm)} />}
         {watch.gustKph != null && maxGust > 0 && <Num label="Gusts" dot={STORM_ICON_COLORS.wind} value={f.windSpeed(watch.gustKph)} />}
       </div>

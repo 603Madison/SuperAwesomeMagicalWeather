@@ -13,6 +13,8 @@ import app.northvane.core.outlook.ClosureBand
 import app.northvane.core.outlook.DriveLevel
 import app.northvane.core.outlook.FloodFactor
 import app.northvane.core.outlook.FloodRisk
+import app.northvane.core.outlook.PrecipKind
+import app.northvane.core.outlook.StormSummary
 import app.northvane.core.util.UnitFormatter
 import app.northvane.core.water.RiverGauge
 import app.northvane.core.time.*
@@ -222,5 +224,59 @@ class StormCard2Test {
         assertEquals("0.3 m in 6 h — the nearby river climbing fast", describeFlood(FloodFactor(FloodFactor.Kind.RIVER_RISING, 0.3048), f))
         assertEquals("Flash Flood Warning — a flood product is issued for the area", describeFlood(FloodFactor(FloodFactor.Kind.ALERT, 90.0, "Flash Flood Warning"), f))
         assertEquals("a flood product is issued for the area", describeFlood(FloodFactor(FloodFactor.Kind.ALERT, 90.0), f))
+    }
+
+    // --- Totals under a silent grid: the Barrington rule (owner feedback on 2.10.0, 2026-12-23) ---
+
+    private val totalsDay = LocalDate.parse("2026-01-16")
+
+    private fun summary(days: List<LocalDate>, rainMm: Double = 0.0, snowMm: Double = 0.0, iceMm: Double = 0.0) =
+        StormSummary("Storm", PrecipKind.RAIN, null, null, days, rainMm, snowMm, iceMm, null, null)
+
+    private fun totalsDaily(rainMm: Double? = null, snowMm: Double? = null, iceMm: Double? = null) =
+        DailyForecast(totalsDay, "Barrington", 6.0, 2.0, WeatherCondition.RAIN, true, "Rain", 90,
+            precipitationMm = rainMm, snowMm = snowMm, iceMm = iceMm)
+
+    @Test
+    fun silentHourlyTotalsTakeTheTextBackedDailyAmounts() {
+        // The NWS grid read dry; the period text promised 1–2 in and core filled the daily entry
+        // from it (GridData.enrichFromText). The cockpit must show that amount, not 0.
+        val t = StormV2.totals(summary(listOf(totalsDay)), listOf(totalsDaily(rainMm = 50.8)))
+        assertEquals(50.8, t.rainMm, 1e-9)
+        assertEquals(0.0, t.snowMm, 1e-9)
+        assertEquals(0.0, t.iceMm, 1e-9)
+        // A day the forecast doesn't cover adds nothing.
+        assertEquals(0.0, StormV2.totals(summary(listOf(totalsDay.plusDays(1))), listOf(totalsDaily(rainMm = 50.8))).rainMm, 1e-9)
+    }
+
+    @Test
+    fun hourlyTotalsWinWhenTheGridSpeaksLouder() {
+        // The max rule, not a replacement: hourly 30 mm beats a thinner daily entry (12 mm).
+        val t = StormV2.totals(summary(listOf(totalsDay), rainMm = 30.0), listOf(totalsDaily(rainMm = 12.0)))
+        assertEquals(30.0, t.rainMm, 1e-9)
+        // Snow the same: the silent scan takes the daily depth, the heavier scan keeps its number.
+        val snow = StormV2.totals(summary(listOf(totalsDay), snowMm = 0.0), listOf(totalsDaily(rainMm = 19.05, snowMm = 76.2)))
+        assertEquals(76.2, snow.snowMm, 1e-9)
+        assertEquals(0.0, snow.rainMm, 1e-9) // a snow-bearing day's liquid is snow, not rain (fromDays' split)
+        val heavy = StormV2.totals(summary(listOf(totalsDay), snowMm = 50.0), listOf(totalsDaily(snowMm = 20.0)))
+        assertEquals(50.0, heavy.snowMm, 1e-9)
+        // Ice fills from the daily entry too.
+        val icy = StormV2.totals(summary(listOf(totalsDay)), listOf(totalsDaily(iceMm = 2.5)))
+        assertEquals(2.5, icy.iceMm, 1e-9)
+    }
+
+    @Test
+    fun viewCarriesTheDailyAwareTotals() {
+        // Barrington live case through view(): gusts trigger the cockpit while every hourly
+        // precip value is zero; the daily entry, text-backed, drives the totals numerals.
+        val hours = listOf(hour(2, gustKph = 80.0), hour(3, gustKph = 70.0), hour(4))
+        val storm = StormSummary("Soaking rain", PrecipKind.RAIN, hours.first().time, hours.last().time.plusSeconds(3600),
+            listOf(totalsDay), 0.0, 0.0, 0.0, null, null)
+        val view = StormV2.view(hours, listOf(totalsDaily(rainMm = 50.8)), storm, floodZone, now, showOutage = false)
+        assertNotNull(view)
+        assertEquals(50.8, view.totals.rainMm, 1e-9)
+        // The strip keeps the (silent) hourly shape — only the numerals change.
+        assertEquals(2, view.strip.size) // the two gusting hours; the dry quiet hour isn't in the storm line
+        assertEquals(0.0, view.strip.sumOf { it.precipitationMm ?: 0.0 }, 1e-9)
     }
 }

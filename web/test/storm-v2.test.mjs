@@ -2,8 +2,8 @@
 //
 // 1) Reads docs/models/storm-v2-vectors.json — the golden file core's StormV2VectorsTest froze —
 //    rebuilds every scenario's inputs, runs the TypeScript ports (src/lib/closures.ts,
-//    src/lib/drive.ts), and deep-equals score / band / factor-order and drive levels / windows
-//    against the committed `expect`. The vectors' hour times are absolute instants; the Kotlin
+//    src/lib/drive.ts, src/lib/flood.ts, src/lib/hazards.ts), and deep-equals score / band /
+//    factor-order and drive levels / windows against the committed `expect`. The vectors' hour times are absolute instants; the Kotlin
 //    harness ran them in America/New_York, so each instant becomes the same zone's place-wall
 //    string the /api/forecast contract carries, and the ports resolve it back via wallToEpoch.
 //    WHY (units): vectors send snowCm in cm; the Kotlin multiplies to mm internally (StormV2VectorsTest
@@ -22,6 +22,7 @@ import path from "node:path";
 import { schoolRisk, storesRisk } from "../src/lib/closures.ts";
 import { DRIVE_LABELS, DRIVE_ORDER, driveReport } from "../src/lib/drive.ts";
 import { estimateFloodRisk } from "../src/lib/flood.ts";
+import { estimateOutage } from "../src/lib/hazards.ts";
 import {
   CLOSURE_SCHOOL_TITLE, CLOSURE_STORES_TITLE, STORM_TRIGGER_TITLE, closureFactor, driveReason,
   driveVerdict, driveVerdictAround, driveWindow, driveWindowPhrase, floodLevel, floodReason,
@@ -34,9 +35,10 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const vectors = JSON.parse(readFileSync(path.join(here, "..", "..", "docs", "models", "storm-v2-vectors.json"), "utf8"));
 
 test("vectors file is the modelVersion the ports claim", () => {
-  assert.equal(vectors.modelVersion, "2");
+  assert.equal(vectors.modelVersion, "3");
   assert.equal(vectors.closures.length, 10, "scenario set changed: regenerate and re-check the port");
   assert.equal(vectors.flood.length, 9, "flood scenario set changed: regenerate and re-check the port");
+  assert.equal(vectors.outage.length, 5, "outage scenario set changed: regenerate and re-check the port");
 });
 
 /** Mirror of StormV2VectorsTest.Hour.toModel, in contract units (cm in, cm read). */
@@ -117,6 +119,41 @@ for (const scenario of vectors.flood) {
     assert.equal(risk.score, expect.score, "flood score");
     assert.equal(risk.alertEvent, expect.alertEvent, "flood alertEvent");
     assert.deepEqual(risk.factors.map((f) => f.kind), expect.factors, "flood factors in scoring order");
+  });
+}
+
+// ---------- outage vectors (OutageEstimator.kt, docs/models "outage") ----------
+
+/**
+ * StormV2VectorsTest.computeOutage's DailyForecast, as a contract DayPeriod: the harness's
+ * high/low (2 / −4 °C), gust and sustained maxima in km/h, rain and ice in mm — and snow in the
+ * contract's cm (the Kotlin carries mm; hazards.ts multiplies back to mm for its ramps, same
+ * physical amount). thunderChance → thunderProb; no alerts, like the Kotlin run.
+ */
+function outageDay(input) {
+  return {
+    date: input.dayDate,
+    highC: 2.0,
+    lowC: -4.0,
+    pop: 60,
+    precipMm: input.rainMm > 0 ? input.rainMm : null,
+    snowCm: input.snowMm > 0 ? input.snowMm / 10 : null,
+    iceMm: input.iceMm > 0 ? input.iceMm : null,
+    maxGustKph: input.gustKph ?? null,
+    windMaxKph: input.windKph ?? null,
+    thunderProb: input.thunder > 0 ? input.thunder : null,
+    day: null,
+    night: null,
+  };
+}
+
+for (const scenario of vectors.outage) {
+  test(`golden vector (outage): ${scenario.name}`, () => {
+    const expect = scenario.expect;
+    const risk = estimateOutage(outageDay(scenario.input), [], ZONE);
+    assert.equal(risk.level, expect.level, "outage level");
+    assert.equal(risk.score, expect.score, "outage score");
+    assert.deepEqual(risk.factors.map((f) => f.kind.toUpperCase()), expect.factors, "outage factors in scoring order");
   });
 }
 
