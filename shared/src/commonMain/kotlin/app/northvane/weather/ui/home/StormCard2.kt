@@ -116,8 +116,9 @@ object StormV2 {
     const val SCAN_HOURS = 36
 
     /** Flood chip floor: below this score, with no flood product out, the week is quiet —
-     *  the chip stays hidden, same as the web's cockpit will do. */
-    const val FLOOD_CHIP_SCORE = 20
+     *  the chip stays hidden, same as the web's cockpit will do (30 matches the core's
+     *  ELEVATED rung after the 2026-12-26 recalibration). */
+    const val FLOOD_CHIP_SCORE = 30
 
     /** A gauge farther than this says little about the water here (TideOutlook.NEARBY_KM's rule). */
     const val FLOOD_GAUGE_MAX_KM = 15.0

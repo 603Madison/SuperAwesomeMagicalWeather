@@ -1,5 +1,5 @@
 {
-    "modelVersion": "3",
+    "modelVersion": "4",
     "comment": "Golden inputs/outputs for closures + drive-ability + flood risk (issue #26 and the flood chip). core StormV2VectorsTest and web/test/storm-v2.test.mjs both assert against this file; regenerate deliberately with -Psamw.genVectors=true.",
     "closures": [
         {
@@ -132,7 +132,7 @@
                 },
                 "stores": {
                     "score": 24,
-                    "band": "POSSIBLE",
+                    "band": "NONE",
                     "factors": [
                         "STORES_SNOW"
                     ]
@@ -254,8 +254,8 @@
             },
             "expect": {
                 "school": {
-                    "score": 49,
-                    "band": "LIKELY",
+                    "score": 31,
+                    "band": "POSSIBLE",
                     "factors": [
                         "BLACK_ICE",
                         "EARLY_END"
@@ -424,7 +424,7 @@
                 },
                 "stores": {
                     "score": 26,
-                    "band": "POSSIBLE",
+                    "band": "NONE",
                     "factors": [
                         "STORES_SNOW",
                         "BACK_TO_BACK"
@@ -524,7 +524,7 @@
             "expect": {
                 "school": {
                     "score": 26,
-                    "band": "POSSIBLE",
+                    "band": "NONE",
                     "factors": [
                         "SNOW_BY_COMMUTE",
                         "EARLY_END"
@@ -639,7 +639,7 @@
                 "riverChange6hM": null
             },
             "expect": {
-                "level": "ELEVATED",
+                "level": "LOW",
                 "score": 20,
                 "alertEvent": null,
                 "factors": [

@@ -2,6 +2,7 @@ package app.northvane.core.outlook
 
 import app.northvane.core.aurora.AuroraAdvisor
 import app.northvane.core.model.AuroraView
+import app.northvane.core.model.Likelihood
 import app.northvane.core.model.OutageLevel
 import app.northvane.core.model.WeatherSnapshot
 import app.northvane.core.util.UnitFormatter
@@ -35,11 +36,14 @@ object TonightDigest {
             if (storm.start != null && storm.start.isBefore(morning)) lines += "${storm.title} starts around ${hour(storm.start)}."
         }
         val low = night.mapNotNull { it.temperatureC }.minOrNull()
-        if (low != null && low <= 0.5) {
-            lines += if (o.garden) "Frost tonight (low ${f.temperature(low)}): cover tender plants." else "Frost tonight, low ${f.temperature(low)}."
-        }
+        // 2026-12-26 recalibration (owner: frost/ice items "pop several times a week when the
+        // conditions aren't actually that bad"): a chilly 0 °C clear night is a routine frost —
+        // the line earns its place when the estimator calls frost LIKELY or the freeze is hard.
         val todayForecast = s.daily.firstOrNull { it.date == today }
         val tomorrow = s.daily.firstOrNull { it.date == today.plusDays(1) }
+        if (low != null && ((tomorrow?.morningIce?.frost == Likelihood.LIKELY) || low <= -2.0)) {
+            lines += if (o.garden) "Frost tonight (low ${f.temperature(low)}): cover tender plants." else "Frost tonight, low ${f.temperature(low)}."
+        }
         if (o.pipes) todayForecast?.pipeRisk?.takeIf { it.level >= OutageLevel.HIGH }?.let {
             lines += "Frozen pipe risk is ${it.level.label.lowercase()}: drip faucets and open sink cabinets."
         }

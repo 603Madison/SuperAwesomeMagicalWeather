@@ -58,7 +58,6 @@ export function tonightFacts(
   const storm = full && full.startMs < morning ? full : null;
 
   const low = Math.min(...night.map((h) => h.temperatureC as number));
-  const frostLowC = low <= 0.5 ? low : null;
 
   const todayDay = fc.daily[0];
   const outage = estimateOutage(todayDay, alerts, zone);
@@ -70,6 +69,9 @@ export function tonightFacts(
     ? estimateMorningIce(tomorrow, todayDay, fc.hourly, zone, snowOnGround(tomorrow.date, history, fc.daily), nowMs)
     : null;
   const blackIce = ice?.blackIce ?? null;
+  // Core's 2026-12-26 gate: frost earns the line when the estimator says LIKELY or the freeze
+  // is hard (≤ -2 °C), not every 32-33 °F clear night.
+  const frostLowC = (ice?.frost === "likely" || low <= -2.0) ? low : null;
 
   let aurora: TonightFacts["aurora"] = null;
   if (bands && bands.length > 0 && lat != null && lon != null) {

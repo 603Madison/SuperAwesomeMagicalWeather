@@ -97,13 +97,21 @@ class HeadlineTest {
 
     @Test
     fun tonightDigestOnlyWhenThereIsSomething() {
-        // 10 AM now; frost from 10 PM to 6 AM and rain overnight.
+        // 10 AM now; a damp -1 °C night with 60% rain: overcast and wet is NOT a frost story
+        // (2026-12-26 recalibration) — only the laundry line survives.
         val night = hours(temp = { if (it in 12..20) -1.0 else 8.0 }, chance = { if (it in 13..16) 60 else 5 })
         val snap = app.northvane.core.model.WeatherSnapshot(locationId = "p", fetchedAt = now, timeZoneId = zone.id, hourly = night)
         val lines = app.northvane.core.outlook.TonightDigest.write(
             snap, now, zone, f, hourFmt::format, app.northvane.core.outlook.TonightDigest.Options(garden = true, laundryOut = true),
         )
-        assertEquals(listOf("Frost tonight (low 30°): cover tender plants.", "Your laundry is still out, and rain is likely overnight."), lines)
+        assertEquals(listOf("Your laundry is still out, and rain is likely overnight."), lines)
+        // A hard freeze (-3 °C) earns the frost line even without daily morningIce coverage.
+        val hard = hours(temp = { if (it in 12..20) -3.0 else 6.0 })
+        val hardLines = app.northvane.core.outlook.TonightDigest.write(
+            app.northvane.core.model.WeatherSnapshot(locationId = "p", fetchedAt = now, timeZoneId = zone.id, hourly = hard),
+            now, zone, f, hourFmt::format, app.northvane.core.outlook.TonightDigest.Options(),
+        )
+        assertEquals(listOf("Frost tonight, low 27°."), hardLines)
         val quiet = app.northvane.core.model.WeatherSnapshot(locationId = "p", fetchedAt = now, timeZoneId = zone.id, hourly = hours())
         assertTrue(app.northvane.core.outlook.TonightDigest.write(quiet, now, zone, f, hourFmt::format, app.northvane.core.outlook.TonightDigest.Options()).isEmpty())
     }

@@ -166,16 +166,17 @@ class StormCard2Test {
     )
 
     @Test
-    fun floodChipShowsAtTwentyNotNineteen() {
-        // The rule itself, on hand-built risks: quiet weeks show nothing.
-        assertFalse(StormV2.floodVisible(FloodRisk(OutageLevel.LOW, 19, listOf(FloodFactor(FloodFactor.Kind.RAIN_TOTAL, 30.0)))))
-        assertTrue(StormV2.floodVisible(FloodRisk(OutageLevel.ELEVATED, 20, listOf(FloodFactor(FloodFactor.Kind.RAIN_TOTAL, 30.0)))))
+    fun floodChipShowsAtThirtyNotTwentyNine() {
+        // The rule itself, on hand-built risks: quiet weeks show nothing (floor 30 as of the
+        // 2026-12-26 recalibration — the owner: chips popped "when nothing is actual happening").
+        assertFalse(StormV2.floodVisible(FloodRisk(OutageLevel.LOW, 29, listOf(FloodFactor(FloodFactor.Kind.RAIN_TOTAL, 30.0)))))
+        assertTrue(StormV2.floodVisible(FloodRisk(OutageLevel.ELEVATED, 30, listOf(FloodFactor(FloodFactor.Kind.RAIN_TOTAL, 30.0)))))
         // An alert product forces the chip even on a low score (the model floors at >= 25; this
         // pins the OR half of the rule for the day the floors ever move).
         assertTrue(StormV2.floodVisible(FloodRisk(OutageLevel.LOW, 5, listOf(FloodFactor(FloodFactor.Kind.ALERT, 25.0, "Flood Advisory")), "Flood Advisory")))
-        // Through the real model: 30 mm ramps to 19 (hidden), 31.25 mm lands exactly on 20.
-        assertNull(StormV2.floodFor(rainDay(30.0), emptyList(), emptyList(), emptyList(), floodZone, null))
-        assertEquals(20, StormV2.floodFor(rainDay(31.25), emptyList(), emptyList(), emptyList(), floodZone, null)?.score)
+        // Through the real model: 43 mm ramps to 29 (hidden), 43.75 mm lands exactly on 30.
+        assertNull(StormV2.floodFor(rainDay(43.0), emptyList(), emptyList(), emptyList(), floodZone, null))
+        assertEquals(30, StormV2.floodFor(rainDay(43.75), emptyList(), emptyList(), emptyList(), floodZone, null)?.score)
     }
 
     @Test

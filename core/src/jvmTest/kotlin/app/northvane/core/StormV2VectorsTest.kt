@@ -193,7 +193,7 @@ class StormV2VectorsTest {
     fun generateWhenAsked() {
         if (System.getProperty("samw.genVectors") != "true") return
         val root = buildJsonObject {
-            put("modelVersion", "3")
+            put("modelVersion", "4")
             put("comment", "Golden inputs/outputs for closures + drive-ability + flood risk (issue #26 and the flood chip). " +
                 "core StormV2VectorsTest and web/test/storm-v2.test.mjs both assert against this " +
                 "file; regenerate deliberately with -Psamw.genVectors=true.")

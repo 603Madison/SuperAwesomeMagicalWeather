@@ -169,6 +169,7 @@ function tonightFacts(fc, bands, lat, lon, nowMs, zone) {
   // MorningIceEstimator's two dominant rules: glaze on the road, or wet roads that freeze over
   // the 18:00→09:00 cooling window (the estimator's own night window).
   let blackIce = null;
+  let frostLikely = false;
   const tomorrow = (fc.daily || []).find((d) => d.date === addDay(today, 1));
   if (tomorrow) {
     const wetTo = `${addDay(today, 1)}T08:00`;
@@ -180,7 +181,19 @@ function tonightFacts(fc, bands, lat, lon, nowMs, zone) {
     const morningLow = cool.length ? Math.min(...cool.map((h) => h.temperatureC)) : tomorrow.lowC;
     if (morningLow != null && morningLow <= 0.5) {
       if (iceMm >= 0.25) blackIce = "likely";
-      else if (rain >= 0.2) blackIce = rain >= 1.0 && morningLow <= -1.0 ? "likely" : "possible";
+      else if (rain >= 1.0 && morningLow <= 0.0) blackIce = rain >= 2.5 && morningLow <= -2.0 ? "likely" : "possible";
+    }
+    // Frost (the estimator's dominant LIKELY rung, compact): a real freeze under a clear, calm,
+    // damp early morning. skyCover/humidity here are the contract's 0..1 fractions.
+    if (morningLow != null && morningLow <= 0.0) {
+      const early = cool.filter((h) => h.start < `${addDay(today, 1)}T07:00`);
+      const sky = early.map((h) => h.skyCover).filter((c) => c != null);
+      const wind = early.map((h) => h.windSpeedKph).filter((w) => w != null);
+      const damp = early.map((h) => h.humidity).filter((p) => p != null);
+      const clear = sky.length ? sky.reduce((s, c) => s + c, 0) / sky.length <= 0.40 : true;
+      const calm = wind.length ? Math.max(...wind) <= 11 : true;
+      const moist = damp.length ? Math.max(...damp) >= 0.7 : true;
+      frostLikely = clear && calm && moist;
     }
   }
 
@@ -220,7 +233,7 @@ function tonightFacts(fc, bands, lat, lon, nowMs, zone) {
     }
   }
 
-  return { storm, frostLowC: low <= 0.5 ? low : null, pipeLevel, blackIce, aurora };
+  return { storm, frostLowC: (frostLikely || low <= -2.0) ? low : null, pipeLevel, blackIce, aurora };
 }
 
 /** tonightStorm from tonight.ts — verbatim algorithm (wet regroup, thresholds, titleFor). */

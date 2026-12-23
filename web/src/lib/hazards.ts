@@ -546,8 +546,8 @@ export function estimateMorningIce(
   const calm = (n.windKph ?? 99) <= 11;
   const light = (n.windKph ?? 99) <= 16;
   const frost: Likelihood | null =
-    n.lowC <= 0.5 && clear && calm && damp ? "likely"
-      : n.lowC <= 2.0 && partly && light && damp ? "possible"
+    n.lowC <= 0.0 && clear && calm && damp ? "likely"
+      : n.lowC <= 1.5 && partly && light && damp ? "possible"
         : n.lowC <= -1.0 && light && damp && (n.humidityPct ?? 0) >= 80 ? "possible"
           : null;
   if (frost != null && (clear || partly)) reasons.push("clear_calm");
@@ -557,8 +557,10 @@ export function estimateMorningIce(
     blackIce = "likely";
     reasons.push("freezing_rain");
   }
-  if (n.rainMm >= 0.2 && n.lowC <= 0.5) {
-    const likely = n.rainMm >= 1.0 && n.lowC <= -1.0;
+  // Recalibrated with core/HomeHazards.kt (2026-12-26): residual wetness plus a chilly clear
+  // night is FROST, not black ice — needs real water and a real freeze.
+  if (n.rainMm >= 1.0 && n.lowC <= 0.0) {
+    const likely = n.rainMm >= 2.5 && n.lowC <= -2.0;
     blackIce = maxLikely(blackIce, likely ? "likely" : "possible");
     reasons.push("rain_then_freeze");
   }
@@ -567,6 +569,8 @@ export function estimateMorningIce(
     reasons.push("melt_refreeze");
   }
   if (frost == null && blackIce == null) return null;
+  // Core's 2026-12-26 gate: a merely-possible frost above a real freeze is a wet lawn, not a card.
+  if (blackIce == null && frost === "possible" && n.lowC > 0.5) return null;
   return { frost, blackIce, reasons: [...new Set(reasons)], lowC: n.lowC, coldestAt: n.coldestAt };
 }
 

@@ -136,8 +136,10 @@ object MorningIceEstimator {
         val calm = (n.windKph ?: 99.0) <= 11
         val light = (n.windKph ?: 99.0) <= 16
         val frost = when {
-            n.lowC <= 0.5 && clear && calm && damp -> Likelihood.LIKELY
-            n.lowC <= 2.0 && partly && light && damp -> Likelihood.POSSIBLE
+            // Recalibrated 2026-12-26: 32-33 °F clear nights are New England's baseline, not a
+            // headline — LIKELY means a real freeze, POSSIBLE a borderline one.
+            n.lowC <= 0.0 && clear && calm && damp -> Likelihood.LIKELY
+            n.lowC <= 1.5 && partly && light && damp -> Likelihood.POSSIBLE
             n.lowC <= -1.0 && light && damp && (n.humidity ?: 0.0) >= 80 -> Likelihood.POSSIBLE
             else -> null
         }
@@ -148,8 +150,12 @@ object MorningIceEstimator {
             blackIce = Likelihood.LIKELY
             reasons += MorningIce.Reason.FREEZING_RAIN
         }
-        if (n.rainMm >= 0.2 && n.lowC <= 0.5) {
-            val likely = n.rainMm >= 1.0 && n.lowC <= -1.0
+        // Owner recalibration (Barrington NH, 2026-12-26): a damp Friday and a 29 °F clear
+        // Saturday morning made "black ice likely" cascade into school-delay cards on a dry,
+        // sunny day. Residual wetness needs real water AND a real freeze to warrant the claim;
+        // radiative nights get frost (above), not ice.
+        if (n.rainMm >= 1.0 && n.lowC <= 0.0) {
+            val likely = n.rainMm >= 2.5 && n.lowC <= -2.0
             blackIce = maxOf(blackIce ?: Likelihood.POSSIBLE, if (likely) Likelihood.LIKELY else Likelihood.POSSIBLE)
             reasons += MorningIce.Reason.RAIN_THEN_FREEZE
         }
@@ -158,6 +164,9 @@ object MorningIceEstimator {
             reasons += MorningIce.Reason.MELT_REFREEZE
         }
         if (frost == null && blackIce == null) return null
+        // A merely-possible frost above a real freeze is a wet lawn, not a card (owner: the
+        // panels "pop when nothing is actual happening").
+        if (blackIce == null && frost == Likelihood.POSSIBLE && n.lowC > 0.5) return null
         return MorningIce(frost, blackIce, reasons.distinct(), n.lowC, n.coldestAt)
     }
 

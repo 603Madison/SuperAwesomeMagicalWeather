@@ -149,7 +149,9 @@ object FloodRiskModel {
         val level = when {
             s >= 70 -> OutageLevel.VERY_HIGH
             s >= 45 -> OutageLevel.HIGH
-            s >= 20 -> OutageLevel.ELEVATED
+            // 2026-12-26 recalibration (owner: too many cards "pop when nothing is happening"):
+            // ELEVATED starts at 30, matching the closure visibility floor.
+            s >= 30 -> OutageLevel.ELEVATED
             else -> OutageLevel.LOW
         }
         return FloodRisk(level, s, factors, alertEvent)

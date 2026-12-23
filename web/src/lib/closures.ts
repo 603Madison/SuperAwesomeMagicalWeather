@@ -45,7 +45,7 @@ export interface ClosureRisk {
 }
 
 /** ClosureRisk.visible: below this the card is hidden entirely — no story, no banner. */
-export const closureVisible = (risk: ClosureRisk): boolean => risk.score >= 20;
+export const closureVisible = (risk: ClosureRisk): boolean => risk.score >= 30;
 
 // The Kotlin reads DailyForecast / HourlyForecast / MorningIce / OutageRisk; these minimal
 // structural shapes are the contract types' (types.ts) fields the model actually touches, so
@@ -110,11 +110,13 @@ export function schoolRisk(
     score += 10;
     factors.push({ kind: "SNOW_IN_COMMUTE", value: facts.snowInCommuteCm });
   }
+  // Recalibrated 2026-12-26 with core/Closures.kt: bare black ice is a delay story at most
+  // (floor 45, no bonus), and "possible" ice barely nudges — the card must not cascade.
   if (morning?.blackIce === "likely") {
-    score = Math.max(score, 60) + 10;
+    score = Math.max(score, 45);
     factors.push({ kind: "BLACK_ICE", value: null });
   } else if (morning?.blackIce === "possible") {
-    score += 20;
+    score += 12;
     factors.push({ kind: "BLACK_ICE", value: null });
   }
   if (facts.iceMm >= 2.5) {
@@ -197,7 +199,7 @@ export function storesRisk(
 export function bandFor(s: number): ClosureBand {
   if (s >= 70) return "SHUT";
   if (s >= 45) return "LIKELY";
-  if (s >= 20) return "POSSIBLE";
+  if (s >= 30) return "POSSIBLE";
   return "NONE";
 }
 

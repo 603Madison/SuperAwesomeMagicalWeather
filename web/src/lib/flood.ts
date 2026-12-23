@@ -134,7 +134,7 @@ export function estimateFloodRisk(
   }
 
   const s = Math.min(Math.max(Math.round(score), 0), 100);
-  const level: OutageLevel = s >= 70 ? "VERY_HIGH" : s >= 45 ? "HIGH" : s >= 20 ? "ELEVATED" : "LOW";
+  const level: OutageLevel = s >= 70 ? "VERY_HIGH" : s >= 45 ? "HIGH" : s >= 30 ? "ELEVATED" : "LOW";
   return { level, score: s, factors, alertEvent, hasRisk: factors.length > 0 };
 }
 
@@ -142,7 +142,7 @@ export function estimateFloodRisk(
  * The chip's visibility rule (issue follow-up): show it when the score is ELEVATED-or-worse or
  * an official flood product drove the answer; a lone explanatory factor never raises a chip.
  */
-export const floodVisible = (risk: FloodRisk): boolean => risk.score >= 20 || risk.alertEvent != null;
+export const floodVisible = (risk: FloodRisk): boolean => risk.score >= 30 || risk.alertEvent != null;
 
 /**
  * The /api/rivers input: the nearest gauge's 6-hour stage change within 15 km, or null. The docs

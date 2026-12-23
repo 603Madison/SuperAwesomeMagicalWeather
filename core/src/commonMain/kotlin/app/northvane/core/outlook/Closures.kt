@@ -47,10 +47,14 @@ data class ClosureFactor(val kind: Kind, val value: Double? = null) {
 
 data class ClosureRisk(val tier: ClosureTier, val score: Int, val band: ClosureBand, val factors: List<ClosureFactor>) {
     /** Below this the card is hidden entirely: no story, no banner. */
-    val visible: Boolean get() = score >= 20
+    val visible: Boolean get() = score >= Closures.VISIBLE_SCORE
 }
 
 object Closures {
+
+    /** The show/hide floor for every closure tier (owner recalibration 2026-12-26, with the
+     *  POSSIBLE band): below it the whole topic stays quiet, because nothing is happening. */
+    const val VISIBLE_SCORE = 30
 
     /** The school/government call for [day]'s morning. */
     fun school(day: DailyForecast, hours: List<HourlyForecast>, morning: MorningIce?, zone: ZoneId): ClosureRisk {
@@ -72,12 +76,15 @@ object Closures {
             factors += ClosureFactor(ClosureFactor.Kind.SNOW_IN_COMMUTE, facts.snowInCommuteCm)
         }
         when (morning?.blackIce) {
+            // Recalibrated (2026-12-26, owner feedback): black ice WITHOUT snow is a two-hour
+            // delay story at most — it must not read as closure on its own, and mere "possible"
+            // ice no longer nudges the card above its show-nothing floor.
             Likelihood.LIKELY -> {
-                score = maxOf(score, 60.0) + 10.0
+                score = maxOf(score, 45.0)
                 factors += ClosureFactor(ClosureFactor.Kind.BLACK_ICE)
             }
             Likelihood.POSSIBLE -> {
-                score += 20.0
+                score += 12.0
                 factors += ClosureFactor(ClosureFactor.Kind.BLACK_ICE)
             }
             null -> Unit
@@ -149,11 +156,12 @@ object Closures {
         return ClosureRisk(ClosureTier.STORES, s, bandFor(s), factors)
     }
 
-    /** Same band ladder for both tiers; the UI words them differently. */
+    /** Same band ladder for both tiers; the UI words them differently. POSSIBLE starts where a
+     *  real headline exists — faint nudges stay hidden (VISIBLE_SCORE). */
     internal fun bandFor(s: Int) = when {
         s >= 70 -> ClosureBand.SHUT
         s >= 45 -> ClosureBand.LIKELY
-        s >= 20 -> ClosureBand.POSSIBLE
+        s >= VISIBLE_SCORE -> ClosureBand.POSSIBLE
         else -> ClosureBand.NONE
     }
 
