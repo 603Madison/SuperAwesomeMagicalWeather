@@ -6,9 +6,12 @@ import app.northvane.core.model.Likelihood
 import app.northvane.core.model.MorningIce
 import app.northvane.core.model.OutageLevel
 import app.northvane.core.model.OutageRisk
+import app.northvane.core.model.ObservedDay
+import app.northvane.core.model.WeatherAlert
 import app.northvane.core.model.WeatherCondition
 import app.northvane.core.outlook.Closures
 import app.northvane.core.outlook.DriveAbility
+import app.northvane.core.outlook.FloodRiskModel
 import app.northvane.core.time.*
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -112,6 +115,29 @@ class StormV2VectorsTest {
         ), outage = OutageLevel.HIGH),
     )
 
+    /** Flood inputs: liquid totals on the day, heaviest hours, 7 antecedent observed days, alerts, gauge. */
+    private data class FloodCase(
+        val name: String,
+        val dayTotalMm: Double,
+        val worstHourMm: Double = 0.0,
+        val weekMm: List<Double> = emptyList(),
+        val coldWeek: Boolean = false,
+        val alertEvents: List<String> = emptyList(),
+        val riverChange6hM: Double? = null,
+    )
+
+    private val floodCases = listOf(
+        FloodCase("dry calm week", 0.0),
+        FloodCase("20 mm onto a full sponge", 20.0, 4.0, weekMm = listOf(20.0, 25.0, 30.0, 25.0, 15.0, 10.0, 8.0)),
+        FloodCase("100 mm day, thirsty ground", 100.0, 8.0, weekMm = listOf(0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0)),
+        FloodCase("40 mm onto a saturated week", 40.0, 6.0, weekMm = listOf(25.0, 30.0, 20.0, 15.0, 12.0, 10.0, 8.0)),
+        FloodCase("30 mm/h burst triggers the rate term", 45.0, 30.0, weekMm = listOf(5.0, 4.0, 6.0, 3.0, 2.0, 5.0, 4.0)),
+        FloodCase("flood warning dwarfs the weather", 12.0, 3.0, weekMm = listOf(5.0, 2.0, 1.0, 3.0, 2.0, 1.0, 0.0), alertEvents = listOf("Flood Warning")),
+        FloodCase("flash flood warning at night", 0.0, alertEvents = listOf("Flash Flood Warning")),
+        FloodCase("frozen week sheds the rain", 18.0, 5.0, weekMm = listOf(2.0, 1.0, 3.0, 0.0, 2.0, 1.0, 2.0), coldWeek = true),
+        FloodCase("river climbing past a metre", 8.0, 2.0, weekMm = listOf(12.0, 10.0, 14.0, 8.0, 10.0, 12.0, 9.0), riverChange6hM = 0.9),
+    )
+
     @Test
     fun verifyAgainstTheCommittedVectors() {
         if (System.getProperty("samw.genVectors") == "true") return // same run wrote them
@@ -129,14 +155,20 @@ class StormV2VectorsTest {
             val want = compute(scenario)
             assertEquals(want, got, "${scenario.name}: model moved off its golden numbers")
         }
+        val floods = root["flood"]!!.jsonArray
+        assertEquals(floodCases.size, floods.size, "flood case set changed: regenerate the vectors")
+        for ((floodCase, element) in floodCases.zip(floods)) {
+            assertEquals(computeFlood(floodCase), element.jsonObject["expect"]!!.jsonObject,
+                "${floodCase.name}: flood model moved off its golden numbers")
+        }
     }
 
     @Test
     fun generateWhenAsked() {
         if (System.getProperty("samw.genVectors") != "true") return
         val root = buildJsonObject {
-            put("modelVersion", "1")
-            put("comment", "Golden inputs/outputs for closures + drive-ability (issue #26). " +
+            put("modelVersion", "2")
+            put("comment", "Golden inputs/outputs for closures + drive-ability + flood risk (issue #26 and the flood chip). " +
                 "core StormV2VectorsTest and web/test/storm-v2.test.mjs both assert against this " +
                 "file; regenerate deliberately with -Psamw.genVectors=true.")
             putJsonArray("closures") {
@@ -144,6 +176,20 @@ class StormV2VectorsTest {
                     put("name", s.name)
                     put("input", s.inputJson())
                     put("expect", compute(s))
+                })
+            }
+            putJsonArray("flood") {
+                for (f in floodCases) add(buildJsonObject {
+                    put("name", f.name)
+                    put("input", buildJsonObject {
+                        put("dayTotalMm", f.dayTotalMm)
+                        put("worstHourMm", f.worstHourMm)
+                        putJsonArray("weekMm") { f.weekMm.forEach { add(JsonPrimitive(it)) } }
+                        put("coldWeek", f.coldWeek)
+                        putJsonArray("alertEvents") { f.alertEvents.forEach { add(JsonPrimitive(it)) } }
+                        put("riverChange6hM", f.riverChange6hM?.let { JsonPrimitive(it) } ?: JsonNull)
+                    })
+                    put("expect", computeFlood(f))
                 })
             }
         }
@@ -156,6 +202,36 @@ class StormV2VectorsTest {
     }
 
     /** Both models over one scenario: the numbers that become golden. */
+    private fun computeFlood(c: FloodCase): JsonObject {
+        val dayDate = LocalDate.parse("2026-12-09")
+        val day = DailyForecast(dayDate, "place", null, null, WeatherCondition.RAIN, true, "Rain", 90,
+            precipitationMm = c.dayTotalMm)
+        val hours = listOf(
+            HourlyForecast("2026-12-09T13:00:00Z".let { app.northvane.core.time.Instant.parse(it) }, 6.0,
+                WeatherCondition.RAIN, true, "Rain", 90, null, null, null, precipitationMm = c.worstHourMm),
+            HourlyForecast(app.northvane.core.time.Instant.parse("2026-12-09T14:00:00Z"), 6.0,
+                WeatherCondition.RAIN, true, "Rain", 90, null, null, null, precipitationMm = c.dayTotalMm / 10.0),
+        )
+        val history = c.weekMm.mapIndexed { i, mm ->
+            ObservedDay(dayDate.minusDays((c.weekMm.size - i).toLong()), if (c.coldWeek) -2.0 else 8.0,
+                if (c.coldWeek) -8.0 else 1.0, mm)
+        }
+        val alerts = c.alertEvents.map { event ->
+            WeatherAlert(id = "a-$event", threadId = "a-$event", event = event, headline = null,
+                description = null, instruction = null, severity = app.northvane.core.model.AlertSeverity.SEVERE,
+                urgency = null, certainty = null, category = app.northvane.core.model.AlertCategory.WARNING,
+                onset = app.northvane.core.time.Instant.parse("2026-12-09T12:00:00Z"),
+                expires = app.northvane.core.time.Instant.parse("2026-12-10T00:00:00Z"))
+        }
+        val risk = FloodRiskModel.estimate(day, hours, history, alerts, zone, c.riverChange6hM)
+        return buildJsonObject {
+            put("level", risk.level.name)
+            put("score", risk.score)
+            put("alertEvent", if (risk.alertEvent == null) JsonNull else JsonPrimitive(risk.alertEvent))
+            putJsonArray("factors") { risk.factors.forEach { add(JsonPrimitive(it.kind.name)) } }
+        }
+    }
+
     private fun compute(s: Scenario): JsonObject {
         val hours = s.hours.map { it.toModel() }
         val morning = MorningIce(frost = s.frost, blackIce = s.blackIce)

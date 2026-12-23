@@ -61,7 +61,7 @@ fun Application.module(services: Services) {
         // The only external asset is the IEM radar tile layer (mirrors the mobile app's radar map).
         header(
             "Content-Security-Policy",
-            "default-src 'self'; img-src 'self' data: https://mesonet.agron.iastate.edu https://basemap.nationalmap.gov; style-src 'self'; " +
+            "default-src 'self'; img-src 'self' data: https://mesonet.agron.iastate.edu https://basemap.nationalmap.gov https://nowcoast.noaa.gov; style-src 'self'; " +
                 "font-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'self'",
         )
     }

@@ -1,5 +1,7 @@
 package app.northvane.core.outlook
 
+import app.northvane.core.model.OutageLevel
+
 /**
  * The wording for the storm-v2 surfaces (issue #26), kept in the shared core so the phone and
  * the web port read the SAME strings; web/src/lib/stormtext.ts mirrors this object line for line
@@ -79,4 +81,21 @@ object StormV2Text {
         "Gusts over $thresholdLabel: $hours h, $from–$to"
 
     fun stormWindow(from: String, to: String) = "Storm window: $from → $to"
+
+    /** Flood chip: level line under the "Flood risk" title. */
+    fun floodLevel(level: OutageLevel) = when (level) {
+        OutageLevel.LOW -> "" // no chip when there is no story
+        OutageLevel.ELEVATED -> "Flooding possible"
+        OutageLevel.HIGH -> "Flooding likely where water collects"
+        OutageLevel.VERY_HIGH -> "Flooding expected: stay clear of low water"
+    }
+
+    fun floodReason(kind: FloodFactor.Kind) = when (kind) {
+        FloodFactor.Kind.ALERT -> "a flood product is issued for the area"
+        FloodFactor.Kind.RAIN_TOTAL -> "a heavy rain total for the day"
+        FloodFactor.Kind.RAIN_RATE -> "rain falling faster than drains can take"
+        FloodFactor.Kind.ANTECEDENT -> "the ground already full from last week's rain"
+        FloodFactor.Kind.FROZEN_RUNOFF -> "frozen ground shedding rain instead of soaking it in"
+        FloodFactor.Kind.RIVER_RISING -> "the nearby river climbing fast"
+    }
 }

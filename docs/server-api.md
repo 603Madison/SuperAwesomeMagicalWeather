@@ -257,7 +257,8 @@ state in WorkManager).
 
 ## CSP
 
-`default-src 'self'; img-src 'self' data: https://mesonet.agron.iastate.edu https://basemap.nationalmap.gov; style-src 'self';
+`default-src 'self'; img-src 'self' data: https://mesonet.agron.iastate.edu https://basemap.nationalmap.gov https://nowcoast.noaa.gov; style-src 'self';
 font-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'self'` — the only external
-assets are the radar layers: the IEM reflectivity tiles and the USGS National Map basemap under
-them (the desktop app's own basemap source).
+assets are the radar layers: the IEM reflectivity tiles, the USGS National Map basemap under them
+(the desktop app's own basemap source), and the nowCOAST GOES satellite underlay (the mobile
+`radar/Radar.kt` WMS template, latest scan, visible by day and longwave infrared at night).

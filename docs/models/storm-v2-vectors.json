@@ -1,6 +1,6 @@
 {
-    "modelVersion": "1",
-    "comment": "Golden inputs/outputs for closures + drive-ability (issue #26). core StormV2VectorsTest and web/test/storm-v2.test.mjs both assert against this file; regenerate deliberately with -Psamw.genVectors=true.",
+    "modelVersion": "2",
+    "comment": "Golden inputs/outputs for closures + drive-ability + flood risk (issue #26 and the flood chip). core StormV2VectorsTest and web/test/storm-v2.test.mjs both assert against this file; regenerate deliberately with -Psamw.genVectors=true.",
     "closures": [
         {
             "name": "quiet dry day",
@@ -599,6 +599,240 @@
                         }
                     ]
                 }
+            }
+        }
+    ],
+    "flood": [
+        {
+            "name": "dry calm week",
+            "input": {
+                "dayTotalMm": 0.0,
+                "worstHourMm": 0.0,
+                "weekMm": [],
+                "coldWeek": false,
+                "alertEvents": [],
+                "riverChange6hM": null
+            },
+            "expect": {
+                "level": "LOW",
+                "score": 0,
+                "alertEvent": null,
+                "factors": []
+            }
+        },
+        {
+            "name": "20 mm onto a full sponge",
+            "input": {
+                "dayTotalMm": 20.0,
+                "worstHourMm": 4.0,
+                "weekMm": [
+                    20.0,
+                    25.0,
+                    30.0,
+                    25.0,
+                    15.0,
+                    10.0,
+                    8.0
+                ],
+                "coldWeek": false,
+                "alertEvents": [],
+                "riverChange6hM": null
+            },
+            "expect": {
+                "level": "ELEVATED",
+                "score": 20,
+                "alertEvent": null,
+                "factors": [
+                    "ANTECEDENT"
+                ]
+            }
+        },
+        {
+            "name": "100 mm day, thirsty ground",
+            "input": {
+                "dayTotalMm": 100.0,
+                "worstHourMm": 8.0,
+                "weekMm": [
+                    0.0,
+                    0.0,
+                    1.0,
+                    0.0,
+                    0.0,
+                    2.0,
+                    0.0
+                ],
+                "coldWeek": false,
+                "alertEvents": [],
+                "riverChange6hM": null
+            },
+            "expect": {
+                "level": "VERY_HIGH",
+                "score": 80,
+                "alertEvent": null,
+                "factors": [
+                    "RAIN_TOTAL"
+                ]
+            }
+        },
+        {
+            "name": "40 mm onto a saturated week",
+            "input": {
+                "dayTotalMm": 40.0,
+                "worstHourMm": 6.0,
+                "weekMm": [
+                    25.0,
+                    30.0,
+                    20.0,
+                    15.0,
+                    12.0,
+                    10.0,
+                    8.0
+                ],
+                "coldWeek": false,
+                "alertEvents": [],
+                "riverChange6hM": null
+            },
+            "expect": {
+                "level": "HIGH",
+                "score": 61,
+                "alertEvent": null,
+                "factors": [
+                    "RAIN_TOTAL",
+                    "ANTECEDENT"
+                ]
+            }
+        },
+        {
+            "name": "30 mm/h burst triggers the rate term",
+            "input": {
+                "dayTotalMm": 45.0,
+                "worstHourMm": 30.0,
+                "weekMm": [
+                    5.0,
+                    4.0,
+                    6.0,
+                    3.0,
+                    2.0,
+                    5.0,
+                    4.0
+                ],
+                "coldWeek": false,
+                "alertEvents": [],
+                "riverChange6hM": null
+            },
+            "expect": {
+                "level": "HIGH",
+                "score": 61,
+                "alertEvent": null,
+                "factors": [
+                    "RAIN_TOTAL",
+                    "RAIN_RATE"
+                ]
+            }
+        },
+        {
+            "name": "flood warning dwarfs the weather",
+            "input": {
+                "dayTotalMm": 12.0,
+                "worstHourMm": 3.0,
+                "weekMm": [
+                    5.0,
+                    2.0,
+                    1.0,
+                    3.0,
+                    2.0,
+                    1.0,
+                    0.0
+                ],
+                "coldWeek": false,
+                "alertEvents": [
+                    "Flood Warning"
+                ],
+                "riverChange6hM": null
+            },
+            "expect": {
+                "level": "VERY_HIGH",
+                "score": 85,
+                "alertEvent": "Flood Warning",
+                "factors": [
+                    "ALERT"
+                ]
+            }
+        },
+        {
+            "name": "flash flood warning at night",
+            "input": {
+                "dayTotalMm": 0.0,
+                "worstHourMm": 0.0,
+                "weekMm": [],
+                "coldWeek": false,
+                "alertEvents": [
+                    "Flash Flood Warning"
+                ],
+                "riverChange6hM": null
+            },
+            "expect": {
+                "level": "VERY_HIGH",
+                "score": 90,
+                "alertEvent": "Flash Flood Warning",
+                "factors": [
+                    "ALERT"
+                ]
+            }
+        },
+        {
+            "name": "frozen week sheds the rain",
+            "input": {
+                "dayTotalMm": 18.0,
+                "worstHourMm": 5.0,
+                "weekMm": [
+                    2.0,
+                    1.0,
+                    3.0,
+                    0.0,
+                    2.0,
+                    1.0,
+                    2.0
+                ],
+                "coldWeek": true,
+                "alertEvents": [],
+                "riverChange6hM": null
+            },
+            "expect": {
+                "level": "LOW",
+                "score": 10,
+                "alertEvent": null,
+                "factors": [
+                    "FROZEN_RUNOFF"
+                ]
+            }
+        },
+        {
+            "name": "river climbing past a metre",
+            "input": {
+                "dayTotalMm": 8.0,
+                "worstHourMm": 2.0,
+                "weekMm": [
+                    12.0,
+                    10.0,
+                    14.0,
+                    8.0,
+                    10.0,
+                    12.0,
+                    9.0
+                ],
+                "coldWeek": false,
+                "alertEvents": [],
+                "riverChange6hM": 0.9
+            },
+            "expect": {
+                "level": "ELEVATED",
+                "score": 35,
+                "alertEvent": null,
+                "factors": [
+                    "ANTECEDENT",
+                    "RIVER_RISING"
+                ]
             }
         }
     ]
