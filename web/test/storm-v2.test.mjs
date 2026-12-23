@@ -21,10 +21,11 @@ import path from "node:path";
 
 import { schoolRisk, storesRisk } from "../src/lib/closures.ts";
 import { DRIVE_LABELS, DRIVE_ORDER, driveReport } from "../src/lib/drive.ts";
+import { estimateFloodRisk } from "../src/lib/flood.ts";
 import {
   CLOSURE_SCHOOL_TITLE, CLOSURE_STORES_TITLE, STORM_TRIGGER_TITLE, closureFactor, driveReason,
-  driveVerdict, driveVerdictAround, driveWindow, driveWindowPhrase, gustRun, schoolBand,
-  stormWindow, storesBand,
+  driveVerdict, driveVerdictAround, driveWindow, driveWindowPhrase, floodLevel, floodReason,
+  gustRun, schoolBand, stormWindow, storesBand,
 } from "../src/lib/stormtext.ts";
 import { wallOfInstant } from "../src/lib/time.ts";
 
@@ -33,8 +34,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const vectors = JSON.parse(readFileSync(path.join(here, "..", "..", "docs", "models", "storm-v2-vectors.json"), "utf8"));
 
 test("vectors file is the modelVersion the ports claim", () => {
-  assert.equal(vectors.modelVersion, "1");
+  assert.equal(vectors.modelVersion, "2");
   assert.equal(vectors.closures.length, 10, "scenario set changed: regenerate and re-check the port");
+  assert.equal(vectors.flood.length, 9, "flood scenario set changed: regenerate and re-check the port");
 });
 
 /** Mirror of StormV2VectorsTest.Hour.toModel, in contract units (cm in, cm read). */
@@ -77,6 +79,44 @@ for (const scenario of vectors.closures) {
       expect.drive.windows,
       "drive windows (name + level, in the Kotlin's morning→evening→tonight order)",
     );
+  });
+}
+
+// ---------- flood vectors (FloodRisk.kt, docs/models "flood") ----------
+
+/** The vectors carry abstract inputs (dayTotalMm, weekMm, …); rebuild the contract slices. */
+const FLOOD_DAY = "2026-01-15"; // midwinter EST: the alert instants below are plain -05:00
+const shiftDay = (date, days) => {
+  const d = new Date(`${date}T12:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+};
+function floodInputs(input) {
+  const day = { date: FLOOD_DAY, precipMm: input.dayTotalMm, snowCm: 0 };
+  // One hour inside the app's 06:00→06:00 window carries the worst-hour total; the model only
+  // reads the day's max, so the surrounding dry hours would change nothing (kept minimal on purpose).
+  const hours = [{ start: `${FLOOD_DAY}T12:00`, precipMm: input.worstHourMm }];
+  const history = input.weekMm.length === 0
+    ? null
+    : { days: input.weekMm.map((mm, i) => ({ date: shiftDay(FLOOD_DAY, -(i + 1)), precipMm: mm, maxTC: input.coldWeek ? -2 : 6 })) };
+  const alerts = input.alertEvents.map((event) => ({
+    event,
+    onset: `${FLOOD_DAY}T09:00:00-05:00`, // overlaps [06:00, next 06:00)
+    effective: null, sent: null, ends: null,
+    expires: `${FLOOD_DAY}T21:00:00-05:00`,
+  }));
+  return { day, hours, history, alerts, river: input.riverChange6hM };
+}
+
+for (const scenario of vectors.flood) {
+  test(`golden vector (flood): ${scenario.name}`, () => {
+    const { day, hours, history, alerts, river } = floodInputs(scenario.input);
+    const expect = scenario.expect;
+    const risk = estimateFloodRisk(day, hours, history, alerts, ZONE, river);
+    assert.equal(risk.level, expect.level, "flood level");
+    assert.equal(risk.score, expect.score, "flood score");
+    assert.equal(risk.alertEvent, expect.alertEvent, "flood alertEvent");
+    assert.deepEqual(risk.factors.map((f) => f.kind), expect.factors, "flood factors in scoring order");
   });
 }
 
@@ -145,6 +185,21 @@ const KOTLIN_VERDICT_AROUND = {
   "POOR|TONIGHT": "Poor roads tonight: avoid driving if you can",
   "STAY_HOME|MORNING": "Stay home if you can through the morning commute",
 };
+// StormV2Text.kt flood strings (the third risk chip, added beside the #26 cockpit work).
+const KOTLIN_FLOOD_LEVEL = {
+  LOW: "",
+  ELEVATED: "Flooding possible",
+  HIGH: "Flooding likely where water collects",
+  VERY_HIGH: "Flooding expected: stay clear of low water",
+};
+const KOTLIN_FLOOD_REASON = {
+  ALERT: "a flood product is issued for the area",
+  RAIN_TOTAL: "a heavy rain total for the day",
+  RAIN_RATE: "rain falling faster than drains can take",
+  ANTECEDENT: "the ground already full from last week's rain",
+  FROZEN_RUNOFF: "frozen ground shedding rain instead of soaking it in",
+  RIVER_RISING: "the nearby river climbing fast",
+};
 
 test("StormV2Text bands, factors, titles, windows, verdicts, reasons — verbatim", () => {
   for (const band of Object.keys(KOTLIN_SCHOOL_BAND)) assert.equal(schoolBand(band), KOTLIN_SCHOOL_BAND[band], `schoolBand ${band}`);
@@ -153,6 +208,8 @@ test("StormV2Text bands, factors, titles, windows, verdicts, reasons — verbati
   for (const name of Object.keys(KOTLIN_DRIVE_WINDOW)) assert.equal(driveWindow(name), KOTLIN_DRIVE_WINDOW[name], `driveWindow ${name}`);
   for (const level of Object.keys(KOTLIN_DRIVE_VERDICT)) assert.equal(driveVerdict(level), KOTLIN_DRIVE_VERDICT[level], `driveVerdict ${level}`);
   for (const kind of Object.keys(KOTLIN_DRIVE_REASON)) assert.equal(driveReason(kind), KOTLIN_DRIVE_REASON[kind], `driveReason ${kind}`);
+  for (const level of Object.keys(KOTLIN_FLOOD_LEVEL)) assert.equal(floodLevel(level), KOTLIN_FLOOD_LEVEL[level], `floodLevel ${level}`);
+  for (const kind of Object.keys(KOTLIN_FLOOD_REASON)) assert.equal(floodReason(kind), KOTLIN_FLOOD_REASON[kind], `floodReason ${kind}`);
   assert.equal(CLOSURE_SCHOOL_TITLE, "School & work");
   assert.equal(CLOSURE_STORES_TITLE, "Stores & deliveries");
   assert.equal(STORM_TRIGGER_TITLE, "Storm coming");

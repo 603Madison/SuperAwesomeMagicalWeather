@@ -3,7 +3,7 @@ import { BrowserRouter, NavLink, Navigate, Route, Routes, useLocation, useNaviga
 import { CalendarDays, Home, Radar as RadarIcon, TriangleAlert } from "lucide-react";
 import { activePlace, useIsDark, useSettings, useWeather } from "./lib/state";
 import { locateBrowser, placeNickname } from "./lib/locate";
-import { applyBackdrop, applyPalette, hasWarningLevel, skyGradient, warningGradient } from "./lib/theme";
+import { applyBackdrop, applyPalette, hasWarningLevel, skyGradient, themeHero, warningGradient, type ThemeWeather } from "./lib/theme";
 import { Formatter } from "./lib/units";
 import type { Condition } from "./lib/types";
 import { Rail } from "./components/Rail";
@@ -59,15 +59,25 @@ function Root() {
 
   const boldText = useSettings((s) => s.boldText);
   const themePalette = useSettings((s) => s.palette);
-  useEffect(() => applyPalette(dark, warning, boldText, themePalette), [dark, warning, boldText, themePalette]);
+
+  // What the dynamic themes (live-sky, temperature) react to: the current condition + day/night +
+  // temperature, the same ThemeWeather the phone hands NorthvaneTheme.
+  const condition: Condition = current?.condition ?? forecast?.daily[0]?.day?.condition ?? "unknown";
+  const isDay = current?.isNight != null ? !current.isNight : new Date().getHours() >= 6 && new Date().getHours() < 20;
+  const weather = useMemo<ThemeWeather>(
+    () => ({ condition, isDay, temperatureC: current?.temperatureC ?? null }),
+    [condition, isDay, current?.temperatureC],
+  );
+
+  useEffect(() => applyPalette(dark, warning, boldText, themePalette, weather), [dark, warning, boldText, themePalette, weather]);
 
   // The full-screen sky: transparent scaffold over the condition gradient, like the mobile Backdrop.
+  // App themes that define a hero (every static except brand, plus the two dynamic ones) override
+  // the condition sky the way Themes.kt palettes carry their own hero gradient.
   useEffect(() => {
-    const condition: Condition = current?.condition ?? forecast?.daily[0]?.day?.condition ?? "unknown";
-    const isDay = current?.isNight != null ? !current.isNight : new Date().getHours() >= 6 && new Date().getHours() < 20;
-    const [top, bottom] = warning ? warningGradient(dark) : skyGradient(condition, isDay, dark);
+    const [top, bottom] = warning ? warningGradient(dark) : themeHero(themePalette, dark, weather) ?? skyGradient(condition, isDay, dark);
     applyBackdrop(top, bottom);
-  }, [current, forecast, dark, warning]);
+  }, [condition, isDay, dark, warning, themePalette, weather]);
 
   // Deep links: ?lat=&lon=&name= is honored once on load — switch to the matching saved place,
   // or add the shared one so it behaves like a place of its own (shareable URLs).

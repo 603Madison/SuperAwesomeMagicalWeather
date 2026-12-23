@@ -5,10 +5,11 @@
 // works off the same hourly numbers (the web keeps 36 h of hourly, so days 2–3 top up from
 // /api/forecast daily totals, matching the mobile fallback that uses daily when hourly lacks amounts).
 
-import type { DayPeriod, HistoryResponse, HourPeriod, WeatherAlertItem } from "./types";
+import type { DayPeriod, HistoryResponse, HourPeriod, RiversResponse, WeatherAlertItem } from "./types";
 import { addDays, wallMs, nowWallMs } from "./time";
 import { schoolRisk, storesRisk, type ClosureRisk } from "./closures";
 import { driveHourly, driveWindows, type DriveWindow } from "./drive";
+import { estimateFloodRisk, nearestRiverChange, type FloodRisk } from "./flood";
 import {
   estimateMorningIce, estimateOutage, snowOnGround, type MorningIce, type OutageRisk,
 } from "./hazards";
@@ -202,6 +203,8 @@ export interface Storm2Day {
   school: ClosureRisk;
   stores: ClosureRisk;
   drive: DriveWindow[];
+  /** The third risk chip (FloodRisk.kt); the riverine term comes from /api/rivers. */
+  flood: FloodRisk;
 }
 
 export function storm2Day(
@@ -211,6 +214,7 @@ export function storm2Day(
   alerts: WeatherAlertItem[],
   history: HistoryResponse | null,
   zone: string | null,
+  rivers: RiversResponse | null = null,
   nowMs = Date.now(),
 ): Storm2Day {
   const outage = estimateOutage(day, alerts, zone);
@@ -226,7 +230,8 @@ export function storm2Day(
   // `driveHours = hourly.filter { it.time.atZone(zone).toLocalDate() == dayDate }`).
   const dayHours = hourly.filter((h) => h.start.slice(0, 10) === day.date);
   const drive = dayHours.length > 0 ? driveWindows(day.date, driveHourly(dayHours), zone) : [];
-  return { date: day.date, outage, ice, school, stores, drive };
+  const flood = estimateFloodRisk(day, hourly, history, alerts, zone, nearestRiverChange(rivers?.gages ?? []));
+  return { date: day.date, outage, ice, school, stores, drive, flood };
 }
 
 /** time.stepHours is private to hazards.ts; the storm window is hourly, so at least 1. */

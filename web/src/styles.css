@@ -66,6 +66,80 @@
   --pl-glow-1: #8db4ff; --pl-glow-2: #7ccbf2;
 }
 
+/* The phone's own themes (shared/.../ui/theme/Themes.kt palette()) — ported to [data-palette].
+   Every hex below is derived exactly as the mobile does: primary/secondary/tertiary come straight
+   from the theme's Palette, and the container/on-* pairs are schemeFrom's lerp math
+   (container = lerp(neutral, color, dark 0.32 / light 0.16); onPrimaryContainer = lerp(primary,
+   black/white, …); on-colors from Theme.kt on()). The glow stops reuse each theme's hero overrides.
+   These are static; LIVE_SKY and TEMPERATURE are dynamic and get their tokens set on the root in
+   JS by theme.ts (they track the current conditions/temperature, so they can't be precomputed here). */
+:root[data-palette="harbor"] {
+  /* Sea glass and Casco Bay fog. */
+  --pd-primary: #6FD3CF; --pd-on-primary: #111111; --pd-primary-container: #2b4e52; --pd-on-primary-container: #d4f2f1;
+  --pd-secondary: #8FB8C9; --pd-on-secondary: #111111; --pd-secondary-container: #354550; --pd-on-secondary-container: #e3edf2;
+  --pd-tertiary: #F2B880; --pd-on-tertiary: #111111; --pd-tertiary-container: #554539; --pd-on-tertiary-container: #fbead9;
+  --pd-glow-1: #07292d; --pd-glow-2: #195257;
+  --pl-primary: #0F7C80; --pl-on-primary: #ffffff; --pl-primary-container: #d9eaeb; --pl-on-primary-container: #07383a;
+  --pl-secondary: #3F6E80; --pl-on-secondary: #ffffff; --pl-secondary-container: #e0e8eb; --pl-on-secondary-container: #192c33;
+  --pl-tertiary: #B86B2B; --pl-on-tertiary: #111111; --pl-tertiary-container: #f4e7dd; --pl-on-tertiary-container: #533013;
+  --pl-glow-1: #93b7ba; --pl-glow-2: #95cacc;
+}
+:root[data-palette="evergreen"] {
+  /* White pine and granite. */
+  --pd-primary: #7FCB95; --pd-on-primary: #111111; --pd-primary-container: #304b3f; --pd-on-primary-container: #d9efdf;
+  --pd-secondary: #A6B8AE; --pd-on-secondary: #111111; --pd-secondary-container: #3d4547; --pd-on-secondary-container: #e9edeb;
+  --pd-tertiary: #E0C27A; --pd-on-tertiary: #111111; --pd-tertiary-container: #4f4837; --pd-on-tertiary-container: #f6edd7;
+  --pd-glow-1: #0e2216; --pd-glow-2: #254d32;
+  --pl-primary: #2E6B45; --pl-on-primary: #ffffff; --pl-primary-container: #dee7e1; --pl-on-primary-container: #15301f;
+  --pl-secondary: #5D7366; --pl-on-secondary: #ffffff; --pl-secondary-container: #e5e9e7; --pl-on-secondary-container: #252e29;
+  --pl-tertiary: #9A6B1F; --pl-on-tertiary: #ffffff; --pl-tertiary-container: #efe7db; --pl-on-tertiary-container: #45300e;
+  --pl-glow-1: #9aafa3; --pl-glow-2: #9ebfa8;
+}
+:root[data-palette="maple"] {
+  /* Sugar maple reds and amber. */
+  --pd-primary: #FF8F6B; --pd-on-primary: #111111; --pd-primary-container: #593832; --pd-on-primary-container: #ffddd3;
+  --pd-secondary: #F2C46B; --pd-on-secondary: #111111; --pd-secondary-container: #554932; --pd-on-secondary-container: #fcf0da;
+  --pd-tertiary: #C9A0DC; --pd-on-tertiary: #111111; --pd-tertiary-container: #483d56; --pd-on-tertiary-container: #efe3f5;
+  --pd-glow-1: #421209; --pd-glow-2: #793116;
+  --pl-primary: #B83A1E; --pl-on-primary: #ffffff; --pl-primary-container: #f4dfdb; --pl-on-primary-container: #531a0e;
+  --pl-secondary: #B7791F; --pl-on-secondary: #111111; --pl-secondary-container: #f3eadb; --pl-on-secondary-container: #49300c;
+  --pl-tertiary: #7A4E9C; --pl-on-tertiary: #ffffff; --pl-tertiary-container: #eae3ef; --pl-on-tertiary-container: #372346;
+  --pl-glow-1: #d29f95; --pl-glow-2: #eeb68a;
+}
+:root[data-palette="lupine"] {
+  /* Roadside lupine purples. */
+  --pd-primary: #C3A6FF; --pd-on-primary: #111111; --pd-primary-container: #463f61; --pd-on-primary-container: #ede4ff;
+  --pd-secondary: #F2A7D8; --pd-on-secondary: #111111; --pd-secondary-container: #554055; --pd-on-secondary-container: #fce9f5;
+  --pd-tertiary: #8FD3A6; --pd-on-tertiary: #111111; --pd-tertiary-container: #354e45; --pd-on-tertiary-container: #ddf2e4;
+  --pd-glow-1: #1f123c; --pd-glow-2: #493177;
+  --pl-primary: #6A3FC4; --pl-on-primary: #ffffff; --pl-primary-container: #e7e0f6; --pl-on-primary-container: #301c58;
+  --pl-secondary: #B0458F; --pl-on-secondary: #ffffff; --pl-secondary-container: #f2e1ed; --pl-on-secondary-container: #461c39;
+  --pl-tertiary: #2E7D4F; --pl-on-tertiary: #ffffff; --pl-tertiary-container: #deeae3; --pl-on-tertiary-container: #153824;
+  --pl-glow-1: #ae9fcd; --pl-glow-2: #c7aeea;
+}
+:root[data-palette="app-aurora"] {
+  /* The phone's Aurora — northern lights over a night sky (distinct from the family "aurora"). */
+  --pd-primary: #6EF2B0; --pd-on-primary: #111111; --pd-primary-container: #2b5848; --pd-on-primary-container: #d4fbe7;
+  --pd-secondary: #B28CFF; --pd-on-secondary: #111111; --pd-secondary-container: #403761; --pd-on-secondary-container: #ece2ff;
+  --pd-tertiary: #6EC8FF; --pd-on-tertiary: #111111; --pd-tertiary-container: #2b4a61; --pd-on-tertiary-container: #d4efff;
+  --pd-glow-1: #081529; --pd-glow-2: #175b4d;
+  --pl-primary: #128A5B; --pl-on-primary: #ffffff; --pl-primary-container: #d9ece5; --pl-on-primary-container: #083e29;
+  --pl-secondary: #6A4BC4; --pl-on-secondary: #ffffff; --pl-secondary-container: #e7e2f6; --pl-on-secondary-container: #2a1e4e;
+  --pl-tertiary: #0F78B5; --pl-on-tertiary: #ffffff; --pl-tertiary-container: #d9e9f3; --pl-on-tertiary-container: #073651;
+  --pl-glow-1: #959fae; --pl-glow-2: #8cbfad;
+}
+:root[data-palette="driftwood"] {
+  /* Warm sand and weathered gray. */
+  --pd-primary: #E0B98A; --pd-on-primary: #111111; --pd-primary-container: #4f453c; --pd-on-primary-container: #f6eadc;
+  --pd-secondary: #B4A99B; --pd-on-secondary: #111111; --pd-secondary-container: #414041; --pd-on-secondary-container: #eceae6;
+  --pd-tertiary: #9CC3C9; --pd-on-tertiary: #111111; --pd-tertiary-container: #394950; --pd-on-tertiary-container: #e1edef;
+  --pd-glow-1: #2b1e12; --pd-glow-2: #5b462e;
+  --pl-primary: #8A5A2B; --pl-on-primary: #ffffff; --pl-primary-container: #ece5dd; --pl-on-primary-container: #3e2813;
+  --pl-secondary: #6F655B; --pl-on-secondary: #ffffff; --pl-secondary-container: #e8e6e5; --pl-on-secondary-container: #2c2824;
+  --pl-tertiary: #3F7F87; --pl-on-tertiary: #ffffff; --pl-tertiary-container: #e0ebec; --pl-on-tertiary-container: #1c393d;
+  --pl-glow-1: #bcaea0; --pl-glow-2: #d4c0a9;
+}
+
 /* Dark (the default; also Settings › Appearance › Dark while the system is light). */
 :root {
   --background: #0b1220; --on-background: #e5e9f0;
@@ -831,7 +905,8 @@ kbd {
 :root[data-scheme="light"] .samw-basemap { filter: saturate(0.85); }
 
 .dbz-card {
-  position: absolute; left: 12px; bottom: 12px; z-index: 500; width: 190px;
+  /* Top-left corner: a bottom-left legend fought the playback pill for width at laptop sizes. */
+  position: absolute; left: 12px; top: 12px; z-index: 500; width: 190px;
   background: color-mix(in srgb, var(--container) 92%, transparent);
   border: 1px solid var(--outline-variant); border-radius: 16px; padding: 10px 12px;
   box-shadow: 0 4px 20px rgb(0 0 0 / 0.3);
@@ -845,12 +920,15 @@ kbd {
 
 .radar-pill {
   position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 500;
-  display: flex; align-items: center; gap: 10px; width: min(720px, calc(100% - 460px));
+  display: flex; align-items: center; gap: 10px;
+  /* Auto-sized to its controls; the legend moved top-left, so the pill gets the full width. */
+  width: auto; max-width: calc(100% - 24px);
   background: color-mix(in srgb, var(--container) 94%, transparent);
   border: 1px solid var(--outline-variant); border-radius: 999px; padding: 7px 14px;
   box-shadow: 0 8px 30px rgb(0 0 0 / 0.35);
 }
-.radar-slider { flex: 1; min-width: 140px; position: relative; }
+.radar-pill > *:not(.radar-slider) { flex: none; } /* only the slider yields; the satellite pill made "Future" clip */
+.radar-slider { flex: 0 1 210px; min-width: 120px; position: relative; }
 .radar-slider input[type="range"] { width: 100%; accent-color: var(--primary); }
 .radar-slider::after {
   content: ""; position: absolute; top: 5px; bottom: 5px; width: 2px; border-radius: 1px;
@@ -871,6 +949,15 @@ kbd {
 }
 .radar-seg button.on { background: var(--primary); color: var(--on-primary); }
 .radar-seg button:disabled { opacity: 0.4; cursor: default; }
+/* Satellite underlay toggle: a standalone pill beside the Past/Future group. */
+.radar-sat-toggle {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: none; border: 1px solid var(--outline); border-radius: 999px;
+  padding: 4px 12px; font-size: 12px; font-weight: var(--w-semibold);
+  color: var(--on-surface-variant); cursor: pointer;
+}
+.radar-sat-toggle:hover { border-color: var(--primary); color: var(--on-surface); }
+.radar-sat-toggle.on { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
 
 .radar-alerts {
   border-left: 1px solid var(--outline-variant);
@@ -1053,8 +1140,25 @@ kbd {
 .shortcut-list kbd { flex: none; min-width: 88px; text-align: center; }
 .switch-label { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13.5px; }
 
+/* Settings › About: the phone-app links (F-Droid one-tap + GitHub APK). */
+.app-links { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--outline-variant); }
+.app-links-lead { font-weight: var(--w-semibold); margin-bottom: 8px; }
+.app-links ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.app-links li { display: flex; flex-direction: column; gap: 2px; }
+.app-links a {
+  display: inline-flex; align-items: center; gap: 7px; font-weight: var(--w-semibold); width: fit-content;
+}
+.app-links a:hover { text-decoration: underline; }
+.app-links .fineprint { font-size: 12px; }
+.app-links code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11px; word-break: break-all; }
+
 /* Settings › Theme color: the family's swatch chips (two-tone dot, label under; Music's
    theme-choice, our column shape). */
+.theme-group-label {
+  font-size: 11.5px; font-weight: var(--w-semibold); text-transform: uppercase;
+  letter-spacing: 0.06em; color: var(--on-surface-variant); margin: 10px 0 2px;
+}
+.theme-group-label:first-child { margin-top: 0; }
 .theme-picker { display: flex; flex-wrap: wrap; gap: 10px; }
 .theme-choice {
   display: inline-flex; flex-direction: column; align-items: center; gap: 7px;
@@ -1107,7 +1211,7 @@ kbd {
 @media (max-width: 1099px) {
   :root { --gutter: 20px; }
   .radar-layout { grid-template-columns: minmax(0, 1fr) 280px; }
-  .radar-pill { width: min(640px, calc(100% - 380px)); }
+  .radar-pill { max-width: calc(100% - 40px); }
 }
 @media (max-width: 759px) {
   .shell { grid-template-columns: 1fr; }

@@ -35,6 +35,7 @@ export function Today({ onSearch }: { onSearch: () => void }) {
   const active = useSettings((s) => s.active);
   const addPlace = useSettings((s) => s.addPlace);
   const heating = useSettings((s) => s.heating);
+  const palette = useSettings((s) => s.palette);
   const current = useWeather((s) => s.current);
 
   const forecast = useWeather((s) => s.forecast);
@@ -106,7 +107,7 @@ export function Today({ onSearch }: { onSearch: () => void }) {
           </Notice>
         )}
         {current ? (
-          <HeroCard current={current} today={day0} warning={warning} dark={dark} headline={headline} wear={wear} f={f} />
+          <HeroCard current={current} today={day0} warning={warning} dark={dark} palette={palette} headline={headline} wear={wear} f={f} />
         ) : !loading && !error ? (
           <Notice tone="info" onRetry={retry}>The forecast service didn't answer. Retry?</Notice>
         ) : null}
@@ -126,7 +127,7 @@ export function Today({ onSearch }: { onSearch: () => void }) {
           {forecast && <HourlyTable hourly={forecast.hourly} f={f} timeZone={zone} />}
           {forecast && (
             <DailyCard daily={forecast.daily} hourly={forecast.hourly} alerts={alerts} history={history}
-              heating={heating} f={f} timeZone={zone} />
+              rivers={rivers} heating={heating} f={f} timeZone={zone} />
           )}
         </div>
         {loading && !current && <p className="muted">Loading the forecast…</p>}
@@ -137,7 +138,7 @@ export function Today({ onSearch }: { onSearch: () => void }) {
         {day0 && <SunArc sunrise={day0.sunrise} sunset={day0.sunset} nowMinutes={nowMin} />}
         {forecast && (
           <StormCard2 hourly={forecast.hourly} daily={forecast.daily} alerts={alerts} history={history}
-            f={f} timeZone={zone} />
+            rivers={rivers} f={f} timeZone={zone} />
         )}
         <RainCheckCard history={history} daily={forecast?.daily ?? []} f={f} timeZone={zone} />
         {aurora && forecast && (

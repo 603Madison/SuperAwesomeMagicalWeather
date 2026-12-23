@@ -100,7 +100,7 @@ export function Outlook() {
     homeGroup.push(
       <div key="storm2" className="col-12">
         <StormCard2 hourly={forecast.hourly} daily={forecast.daily} alerts={alerts} history={history}
-          f={f} timeZone={zone} fallback={false} />
+          rivers={rivers} f={f} timeZone={zone} fallback={false} />
       </div>,
     );
   }
@@ -109,7 +109,7 @@ export function Outlook() {
   if (forecast) {
     homeGroup.push(
       <div key="week-ahead" className="col-12">
-        <WeekAhead daily={forecast.daily} hourly={forecast.hourly} alerts={alerts} history={history} f={f} timeZone={zone} />
+        <WeekAhead daily={forecast.daily} hourly={forecast.hourly} alerts={alerts} history={history} rivers={rivers} f={f} timeZone={zone} />
       </div>,
     );
   }

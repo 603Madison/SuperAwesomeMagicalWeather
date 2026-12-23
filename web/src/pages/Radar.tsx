@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { Pause, Play } from "lucide-react";
+import { Pause, Play, Satellite } from "lucide-react";
 import { activePlace, useIsDark, useSettings, useWeather } from "../lib/state";
 import { alertColor } from "../lib/theme";
 import { alertCategory } from "../lib/api";
 import { alertSpot, describeSpot, parseRings } from "../lib/geo";
+import { isDaylight } from "../lib/solar";
 import { Formatter } from "../lib/units";
 import type { RadarFrame, RadarFrames } from "../lib/types";
 import { instant } from "../lib/time";
@@ -29,6 +30,22 @@ const tileUrl = (radar: RadarFrames, layer: string) => `${radar.base}/${layer}/{
  * substitutes the placeholders by name, so the template is used verbatim.
  */
 const BASE_TEMPLATE = "https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}";
+
+/**
+ * The phone's nowCOAST GOES underlay (core/.../radar/Radar.kt SatelliteImagery): WMS, latest
+ * scan, and the AUTO rule — goes_visible_imagery by day, goes_longwave_imagery at night (visible
+ * is black after dark). The app resolves AUTO with Solar.isDaylight at the map center; this page
+ * does the same (lib/solar.ts), so "day" here means the sun above the −0.833° horizon at that
+ * longitude — local time at the center, not the viewer's clock.
+ */
+const NOWCOAST_WMS = "https://nowcoast.noaa.gov/geoserver/satellite/wms";
+const SAT_VISIBLE = "goes_visible_imagery";
+const SAT_LONGWAVE = "goes_longwave_imagery";
+const SAT_ATTRIBUTION = "GOES: NOAA nowCOAST";
+/** Pane stacking (same leaflet-pane, higher zIndex paints later): basemap 1 < satellite 2 < reflectivity 3. */
+const Z_BASE = 1;
+const Z_SATELLITE = 2;
+const Z_REFLECTIVITY = 3;
 
 /** The desktop's Radar.kt RADAR_ALPHA 0.75 over the darkened basemap; full strength in light. */
 const radarAlpha = (dark: boolean) => (dark ? 0.78 : 1);
@@ -74,9 +91,13 @@ export function Radar() {
   const shownRef = useRef(0);
   const shapesRef = useRef<L.Layer | null>(null);
   const pinRef = useRef<L.CircleMarker | null>(null);
+  const satRef = useRef<L.TileLayer.WMS | null>(null);
   const [pos, setPos] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
+  const [satellite, setSatellite] = useState(false);
+  const [viewTick, setViewTick] = useState(0);
+  const satKindRef = useRef<string | null>(null);
   const touched = useRef(false);
   const dark = useIsDark();
   const darkRef = useRef(dark);
@@ -105,14 +126,19 @@ export function Radar() {
       maxZoom: useWeather.getState().radar?.maxZoom ?? 7,
       attributionControl: true,
       zoomControl: false, // placed top-right below, so the dBZ card keeps the bottom-left corner
+      // Leaflet's tile fade is a map-level option: with reduced motion no tile layer (the
+      // satellite underlay included) fades — hard swaps only, the same policy as the crossfade.
+      fadeAnimation: !reduceMotion(),
     });
     L.control.zoom({ position: "topright" }).addTo(map);
     // Basemap below, added before the reflectivity layers so it sits under them in the tile pane.
     L.tileLayer(BASE_TEMPLATE, {
-      minZoom: 3, maxNativeZoom: 12, maxZoom: 15, opacity: 0.95, className: "samw-basemap",
+      minZoom: 3, maxNativeZoom: 12, maxZoom: 15, opacity: 0.95, zIndex: Z_BASE, className: "samw-basemap",
     }).addTo(map);
     map.attributionControl.addAttribution("Basemap: USGS The National Map");
     map.attributionControl.addAttribution("Radar: NOAA/NWS via IEM");
+    // The satellite AUTO layer follows the map center (the phone resolves it per location).
+    map.on("moveend", () => setViewTick((t) => t + 1));
     mapRef.current = map;
     // The full-bleed layout gives the map its size after the first paint; Leaflet needs to know.
     const nudge = window.setTimeout(() => map.invalidateSize(), 60);
@@ -125,6 +151,7 @@ export function Radar() {
     mapRef.current = null;
     layersRef.current = null;
     pinRef.current = null;
+    satRef.current = null;
   }, []);
 
   // Follow the place: recenter (keep the user's zoom/pan otherwise) and park the pin on it.
@@ -145,6 +172,42 @@ export function Radar() {
     return () => window.clearInterval(timer);
   }, [refreshRadar]);
 
+  // The satellite underlay: added while the pill is on (never persisted, like the phone's session
+  // toggle), re-resolving the AUTO layer (visible by day / longwave IR at night, by daylight at the
+  // map center) on pan, on the 5-minute radar tick (a day/night flip must not leave black tiles),
+  // and on the toggle itself. zIndex keeps it above the basemap, below the reflectivity pair.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (!satellite) {
+      satRef.current?.remove();
+      satRef.current = null;
+      if (satKindRef.current != null) {
+        map.attributionControl.removeAttribution(SAT_ATTRIBUTION);
+        satKindRef.current = null;
+      }
+      return;
+    }
+    const c = map.getCenter();
+    const layer = isDaylight(c.lat, c.lng, new Date()) ? SAT_VISIBLE : SAT_LONGWAVE;
+    if (!satRef.current) {
+      satRef.current = L.tileLayer.wms(NOWCOAST_WMS, {
+        layers: layer,
+        format: "image/png",
+        transparent: true,
+        version: "1.3.0",
+        opacity: 0.95,
+        zIndex: Z_SATELLITE,
+        // Fade is map-level (set above): with reduced-motion no tile layer fades, hard swaps only.
+      }).addTo(map);
+      map.attributionControl.addAttribution(SAT_ATTRIBUTION);
+      satKindRef.current = layer;
+    } else if (satKindRef.current !== layer) {
+      satRef.current.setParams({ layers: layer });
+      satKindRef.current = layer;
+    }
+  }, [satellite, viewTick, radar]);
+
   // Start on the newest past frame; IEM keeps ~24 h and the latest frame may lag a few minutes.
   useEffect(() => {
     if (past.length > 0 && !touched.current) setPos(past.length - 1);
@@ -157,7 +220,7 @@ export function Radar() {
     const url = tileUrl(radar, frame.layer);
     const alpha = radarAlpha(darkRef.current);
     if (!layersRef.current) {
-      const opts = { maxZoom: radar.maxZoom ?? 7 };
+      const opts = { maxZoom: radar.maxZoom ?? 7, zIndex: Z_REFLECTIVITY };
       const a = L.tileLayer(url, opts).addTo(map);
       const b = L.tileLayer(url, opts).addTo(map);
       a.setOpacity(alpha);
@@ -263,7 +326,7 @@ export function Radar() {
           <div className="dbz-ticks">
             {DBZ.map(([v], i) => (i % 3 === 0 ? <span key={v}>{v}</span> : null))}
           </div>
-          <p className="fineprint">Reflectivity (dBZ) · NOAA/NWS via IEM</p>
+          <p className="fineprint">Reflectivity (dBZ) · NOAA/NWS via IEM{satellite ? " · GOES: NOAA nowCOAST" : ""}</p>
         </div>
 
         {all.length > 0 && (
@@ -296,6 +359,17 @@ export function Radar() {
                 title={future.length === 0 ? "No future run available" : "HRRR forecast frames"}
                 onClick={() => { setPlaying(false); setPos(nowBoundary); }}>Future</button>
             </div>
+            <button
+              type="button"
+              className={`radar-sat-toggle ${satellite ? "on" : ""}`}
+              aria-pressed={satellite}
+              title={satellite
+                ? `Satellite underlay: ${satKindRef.current === SAT_LONGWAVE ? "infrared (night)" : "visible (day)"} imagery — turn off`
+                : "GOES satellite underlay (visible by day, infrared at night) — turn on"}
+              onClick={() => setSatellite((v) => !v)}
+            >
+              <Satellite size={15} aria-hidden="true" /> Satellite
+            </button>
             <button type="button" className="text-button" onClick={() => { setPlaying(false); setPos(nowBoundary - 1); }} disabled={isLatest}>
               Latest
             </button>

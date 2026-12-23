@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import type { DayPeriod, HistoryResponse, HourPeriod, WeatherAlertItem } from "../../lib/types";
+import type { DayPeriod, HistoryResponse, HourPeriod, RiversResponse, WeatherAlertItem } from "../../lib/types";
 import type { Formatter } from "../../lib/units";
 import type { ClosureRisk } from "../../lib/closures";
 import {
@@ -7,10 +7,11 @@ import {
   type Storm2Day,
 } from "../../lib/storm";
 import { closureVisible } from "../../lib/closures";
+import { floodVisible } from "../../lib/flood";
 import { driveRank, worstLevel } from "../../lib/drive";
 import {
   CLOSURE_SCHOOL_TITLE, CLOSURE_STORES_TITLE, STORM_TRIGGER_TITLE, closureWhy, driveVerdict,
-  driveWindow, driveWhy, gustRun, schoolBand, stormWindow, storesBand,
+  driveWindow, driveWhy, floodLevel, floodWhy, gustRun, schoolBand, stormWindow, storesBand,
 } from "../../lib/stormtext";
 import { CLOSURE_BAND_COLORS, DRIVE_COLORS, STORM_ICON_COLORS } from "../../lib/theme";
 import { describeOutageFactor, OUTAGE_COLORS, OUTAGE_LABELS } from "../../lib/hazards";
@@ -25,16 +26,18 @@ import { StormTotalsCard } from "./StormTotalsCard";
  * liquid, ≥2.5 mm ice or ≥64 kph gusts in the next 36 h of /api/forecast hourly). Mirrors the
  * phone's shared/.../ui/home/StormCard2.kt surface for surface: storm-window line, intensity
  * strip in the ui/.../WeatherIcon.kt palette, big-numeral totals, segmented wind-persistence
- * meter, and a risk-chip row (outage, School & work, Stores & deliveries, drive) whose taps
- * expand why-lists. The chips speak for stormMorningFor's morning — the first storm day after
- * today, else the storm's day, exactly like the phone's StormV2.view rule. All numbers come from
- * lib/closures.ts / lib/drive.ts, all wording from lib/stormtext.ts; this file lays out.
+ * meter, and a risk-chip row (outage, flood, School & work, Stores & deliveries, drive) whose
+ * taps expand why-lists. The chips speak for stormMorningFor's morning — the first storm day
+ * after today, else the storm's day, exactly like the phone's StormV2.view rule. All numbers come
+ * from lib/closures.ts / lib/drive.ts / lib/flood.ts, all wording from lib/stormtext.ts.
  */
-export function StormCard2({ hourly, daily, alerts, history, f, timeZone, fallback = true, id }: {
+export function StormCard2({ hourly, daily, alerts, history, rivers, f, timeZone, fallback = true, id }: {
   hourly: HourPeriod[];
   daily: DayPeriod[];
   alerts: WeatherAlertItem[];
   history: HistoryResponse | null;
+  /** /api/rivers feeds the flood chip's optional riverine term (nearest gage within 15 km). */
+  rivers: RiversResponse | null;
   f: Formatter;
   timeZone: string | null;
   /** Today's rail falls back to the plain totals card; the Outlook grid passes false and lets
@@ -44,8 +47,8 @@ export function StormCard2({ hourly, daily, alerts, history, f, timeZone, fallba
 }) {
   const watch = useMemo(() => stormWatch(hourly, timeZone), [hourly, timeZone]);
   const bundles = useMemo(
-    () => daily.slice(0, 3).map((d) => storm2Day(d, daily, hourly, alerts, history, timeZone)),
-    [daily, hourly, alerts, history, timeZone],
+    () => daily.slice(0, 3).map((d) => storm2Day(d, daily, hourly, alerts, history, timeZone, rivers)),
+    [daily, hourly, alerts, history, timeZone, rivers],
   );
   const [open, setOpen] = useState<ChipId | null>(null);
 
@@ -66,6 +69,7 @@ export function StormCard2({ hourly, daily, alerts, history, f, timeZone, fallba
   const stores = morning && closureVisible(morning.stores) ? morning.stores : null;
   const drive = morning ? worstLevel(morning.drive, (w) => driveRank[w.level]) : null;
   const outage = morning?.outage.hasRisk ? morning.outage : null;
+  const flood = morning && floodVisible(morning.flood) ? morning.flood : null;
   const maxGust = watch.gustKph ?? 0;
   // Rain totals count liquid not already carried by the snow/ice bars (StormV2.kt rainOf,
   // contract units: depth mm ≥ 0.5 → cm ≥ 0.05).
@@ -73,6 +77,9 @@ export function StormCard2({ hourly, daily, alerts, history, f, timeZone, fallba
 
   const chips: { key: ChipId; title: string; band: string; color: string; why: string[] }[] = [];
   if (outage) chips.push({ key: "outage", title: "Power outage", band: OUTAGE_LABELS[outage.level], color: OUTAGE_COLORS[outage.level], why: outage.factors.map((x) => describeOutageFactor(x, f)) });
+  // Flood risk sits right after Power outage, before School & work (FloodRisk.kt, same 4-rung
+  // ladder and colors as the outage chip — it reuses OutageLevel).
+  if (flood) chips.push({ key: "flood", title: "Flood risk", band: floodLevel(flood.level), color: OUTAGE_COLORS[flood.level], why: floodWhy(flood, f) });
   if (school) chips.push({ key: "school", title: CLOSURE_SCHOOL_TITLE, band: schoolBand(school.band), color: CLOSURE_BAND_COLORS[school.band], why: closureWhy(school, f) });
   if (stores) chips.push({ key: "stores", title: CLOSURE_STORES_TITLE, band: storesBand(stores.band), color: CLOSURE_BAND_COLORS[stores.band], why: closureWhy(stores, f) });
   if (drive && drive.level !== "GOOD") chips.push({ key: "drive", title: driveWindow(drive.name), band: driveVerdict(drive.level), color: DRIVE_COLORS[drive.level], why: driveWhy(drive, f) });
@@ -148,7 +155,7 @@ export function StormCard2({ hourly, daily, alerts, history, f, timeZone, fallba
 
 // ---------- pieces ----------
 
-type ChipId = "school" | "stores" | "drive" | "outage";
+type ChipId = "school" | "stores" | "drive" | "outage" | "flood";
 
 /** Rain as liquid not already counted in the snow/ice bars — the phone's StormV2.kt rainOf. */
 function rainOf(h: HourPeriod): number {
@@ -286,9 +293,23 @@ export function Storm2Panels({ bundle, f }: { bundle: Storm2Day; f: Formatter })
   const school = closureVisible(bundle.school) ? bundle.school : null;
   const stores = closureVisible(bundle.stores) ? bundle.stores : null;
   const drive = bundle.drive.find((w) => w.name === "MORNING" && driveRank[w.level] >= driveRank.CAUTION) ?? null;
-  if (!school && !stores && !drive) return null;
+  const flood = floodVisible(bundle.flood) ? bundle.flood : null;
+  if (!school && !stores && !drive && !flood) return null;
   return (
     <div className="hazards storm2-panels">
+      {flood && (
+        <div className="hazard-panel" style={{ background: tint(OUTAGE_COLORS[flood.level], 0.12) }}>
+          <div className="hazard-head">
+            <Wave color={OUTAGE_COLORS[flood.level]} />
+            <span style={{ color: OUTAGE_COLORS[flood.level] }}>
+              Flood risk: {floodLevel(flood.level)}
+              {flood.alertEvent ? ` — ${flood.alertEvent}` : ""}
+            </span>
+            <span className="hazard-score">{flood.score}</span>
+          </div>
+          <p className="muted hazard-summary">{floodWhy(flood, f).join(" · ")}</p>
+        </div>
+      )}
       {school && <ClosurePanel title={CLOSURE_SCHOOL_TITLE} tier={school} f={f} />}
       {stores && <ClosurePanel title={CLOSURE_STORES_TITLE} tier={stores} f={f} />}
       {drive && (
@@ -338,6 +359,16 @@ function Wheel({ color }: { color: string }) {
       <circle cx="6.5" cy="6.5" r="5.6" fill="none" stroke={color} strokeWidth="1.6" />
       <circle cx="6.5" cy="6.5" r="1.7" fill={color} />
       <path stroke={color} strokeWidth="1.4" d="M6.5 8.2v3.1M5 6 1.3 4.6M8 6l3.7-1.4" />
+    </svg>
+  );
+}
+
+/** A water/wave glyph (the flood panel's mark) — two stacked waves, matching the chip family. */
+function Wave({ color }: { color: string }) {
+  return (
+    <svg width="14" height="12" viewBox="0 0 14 12" aria-hidden="true" style={{ flex: "none" }}>
+      <path fill="none" stroke={color} strokeWidth="1.6" strokeLinecap="round" d="M1 4c1.5-1.6 3-1.6 4.5 0S8.5 5.6 10 4s2.5-1.4 3-.6" />
+      <path fill="none" stroke={color} strokeWidth="1.6" strokeLinecap="round" d="M1 9c1.5-1.6 3-1.6 4.5 0S8.5 10.6 10 9s2.5-1.4 3-.6" />
     </svg>
   );
 }

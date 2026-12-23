@@ -5,30 +5,244 @@ import { alertCategory } from "./api";
 
 export type ThemeMode = "system" | "light" | "dark";
 
-/** The palettes Settings › Theme color offers: the family four plus our Brand (mobile BrandColors.kt). */
-export type PaletteId = "brand" | "aurora" | "violet" | "ocean" | "ember";
+/**
+ * Settings › Theme color. The family four (Aurora/Violet/Ocean/Ember, the siblings' CSS) plus the
+ * phone app's own themes ported from shared/.../ui/theme/Themes.kt: brand (that file's NORTHVANE,
+ * the existing Blues palette), six static app palettes whose [data-palette] token blocks styles.css
+ * carries (schemeFrom's lerp math, precomputed at build time), and two DYNAMIC ones — live-sky and
+ * temperature — whose tokens JS computes from the current conditions/temperature, exactly like the
+ * phone (see applyDynamicTokens). "app-aurora" is the phone's Aurora theme; the family "aurora"
+ * (the default) stays untouched.
+ */
+export type PaletteId =
+  | "brand" | "aurora" | "violet" | "ocean" | "ember"
+  | "harbor" | "evergreen" | "maple" | "lupine" | "app-aurora" | "driftwood"
+  | "live-sky" | "temperature";
 
 /**
  * Settings swatches: primary + secondary per palette, dark and light sets — the same hexes the
  * stylesheet carries in its --pd-…/--pl-… blocks (the siblings' PALETTES list, same idea).
+ * The four family entries; brand moved to APP_PALETTES (the App-themes row shows it first).
  */
 export const PALETTES: { id: PaletteId; name: string; dark: [string, string]; light: [string, string] }[] = [
   { id: "aurora", name: "Aurora", dark: ["#cdbdff", "#62e0b3"], light: ["#6a3fd6", "#00805e"] },
   { id: "violet", name: "Violet", dark: ["#cfbdff", "#ffb1c8"], light: ["#5b3fd1", "#8e3f5c"] },
   { id: "ocean", name: "Ocean", dark: ["#a6c8ff", "#5dd5e8"], light: ["#1d5fc9", "#00788a"] },
   { id: "ember", name: "Ember", dark: ["#ffb59a", "#ffb1c8"], light: ["#b4471a", "#9c3f60"] },
-  { id: "brand", name: "Brand", dark: ["#8db4ff", "#7ccbf2"], light: ["#2563eb", "#0e7fb8"] },
 ];
+
+/**
+ * Themes.kt AppTheme entries (labels and descriptions verbatim). Swatches: the static ones are the
+ * exact palette() hexes; the dynamic ones show a representative state (live-sky under a clear day,
+ * temperature at 55 °F) — live values get applied by applyDynamicTokens anyway.
+ */
+export const APP_PALETTES: {
+  id: PaletteId; name: string; description: string;
+  dark: [string, string]; light: [string, string];
+}[] = [
+  { id: "brand", name: "Brand", description: "Clean, bright blue", dark: ["#8db4ff", "#7ccbf2"], light: ["#2563eb", "#0e7fb8"] },
+  { id: "harbor", name: "Harbor", description: "Sea glass and Casco Bay fog", dark: ["#6FD3CF", "#8FB8C9"], light: ["#0F7C80", "#3F6E80"] },
+  { id: "evergreen", name: "Evergreen", description: "White pine and granite", dark: ["#7FCB95", "#A6B8AE"], light: ["#2E6B45", "#5D7366"] },
+  { id: "maple", name: "Maple", description: "Sugar maple reds and amber", dark: ["#FF8F6B", "#F2C46B"], light: ["#B83A1E", "#B7791F"] },
+  { id: "lupine", name: "Lupine", description: "Roadside lupine purples", dark: ["#C3A6FF", "#F2A7D8"], light: ["#6A3FC4", "#B0458F"] },
+  { id: "app-aurora", name: "Aurora", description: "Northern lights over a night sky", dark: ["#6EF2B0", "#B28CFF"], light: ["#128A5B", "#6A4BC4"] },
+  { id: "driftwood", name: "Driftwood", description: "Warm sand and weathered gray", dark: ["#E0B98A", "#B4A99B"], light: ["#8A5A2B", "#6F655B"] },
+  { id: "live-sky", name: "Live sky", description: "Follows the sky: sunny blues, storm grays, snowy whites, night navy", dark: ["#6da1e6", "#73b2eb"], light: ["#1E6FD9", "#4494e3"] },
+  { id: "temperature", name: "Temperature", description: "Shifts from icy blue to summer amber with the temperature", dark: ["#8ebc85", "#5e906b"], light: ["#5d9f51", "#5e906b"] },
+];
+
+/** The dynamic app themes (Themes.kt ThemeKind.DYNAMIC). */
+export const DYNAMIC_PALETTES: readonly PaletteId[] = ["live-sky", "temperature"];
+
+/** Themes.kt ThemeWeather: what the dynamic themes react to. */
+export interface ThemeWeather {
+  condition: Condition;
+  isDay: boolean;
+  temperatureC: number | null;
+}
+
+const hexToRgb = (h: string) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+const rgbToHex = (c: number[]) => "#" + c.map((v) => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, "0")).join("");
+/** Compose lerp(a, b, t) per channel. */
+const lerpHex = (a: string, b: string, t: number) => {
+  const A = hexToRgb(a);
+  const B = hexToRgb(b);
+  return rgbToHex(A.map((v, i) => v + (B[i] - v) * t));
+};
+
+/** Themes.kt on(): dark ink on bright colors, white elsewhere. */
+const onColor = (h: string) => {
+  const [r, g, b] = hexToRgb(h);
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.45 ? "#111111" : "#ffffff";
+};
+
+/** Themes.kt Palette (the seeds one theme × brightness produces). */
+interface ThemePalette {
+  primary: string;
+  secondary: string;
+  tertiary: string;
+  backgroundTop: string;
+  backgroundBottom: string;
+  hero: [string, string] | null;
+}
+
+/**
+ * Themes.kt skyPalette: the LIVE_SKY condition table (same bucket order as the Kotlin's when),
+ * keyed by the contract's condition strings. isPrecipitation is rain/showers here (the contract
+ * folds sleet/freezing-rain/rain-snow into wintry_mix, which takes the snow bucket instead).
+ */
+function skyPalette(w: ThemeWeather, dark: boolean): ThemePalette {
+  const c = w.condition;
+  const sky =
+    c === "thunderstorm" || c === "tornado" || c === "hurricane" || c === "tropical_storm"
+      ? { primary: "#7B5EA7", lightTop: "#D9D3E6", lightBottom: "#F1EEF6", darkTop: "#1D1729", darkBottom: "#0D0A14" }
+      : c === "snow" || c === "blizzard" || c === "wintry_mix"
+        ? { primary: "#4A7FB0", lightTop: "#E3ECF7", lightBottom: "#FAFCFF", darkTop: "#1A2433", darkBottom: "#0C121B" }
+        : c === "rain" || c === "showers"
+          ? { primary: "#2F6F8F", lightTop: "#CFDCE5", lightBottom: "#EEF3F6", darkTop: "#13222C", darkBottom: "#0A1218" }
+          : c === "fog" || c === "haze" || c === "smoke" || c === "dust"
+            ? { primary: "#7A8794", lightTop: "#E4E6E8", lightBottom: "#F5F6F7", darkTop: "#1E2124", darkBottom: "#0E1012" }
+            : c === "cloudy" || c === "mostly_cloudy"
+              ? { primary: "#5B6F86", lightTop: "#DCE2EA", lightBottom: "#F2F4F7", darkTop: "#1C232D", darkBottom: "#0D1117" }
+              : !w.isDay
+                ? { primary: "#7F95F0", lightTop: "#D9DEF5", lightBottom: "#F3F4FB", darkTop: "#0B1030", darkBottom: "#04060F" }
+                : { primary: "#1E6FD9", lightTop: "#BFDDFB", lightBottom: "#EEF6FF", darkTop: "#0E2A4F", darkBottom: "#081426" };
+  const primary = dark ? lerpHex(sky.primary, "#FFFFFF", 0.35) : sky.primary;
+  return {
+    primary,
+    secondary: lerpHex(primary, "#7CCBF2", 0.4),
+    tertiary: "#E0A030",
+    backgroundTop: dark ? sky.darkTop : sky.lightTop,
+    backgroundBottom: dark ? sky.darkBottom : sky.lightBottom,
+    hero: null,
+  };
+}
+
+/** Themes.kt TemperatureStops (°F) — READ them there; this mirrors the file, lerp in RGB. */
+const TEMPERATURE_STOPS: [number, string][] = [
+  [-10, "#5B5BD6"], [15, "#2E7FD9"], [32, "#1FA2B8"], [50, "#2FA36B"],
+  [65, "#B8961E"], [80, "#E07B2A"], [95, "#D23B3B"],
+];
+
+/** Themes.kt temperatureColor: the °F-stops accent for a temperature in °C (55 °F without one). */
+export function temperatureColor(celsius: number | null | undefined): string {
+  const f = celsius == null ? 55 : (celsius * 9) / 5 + 32;
+  if (f <= TEMPERATURE_STOPS[0][0]) return TEMPERATURE_STOPS[0][1];
+  for (let i = 1; i < TEMPERATURE_STOPS.length; i++) {
+    const [f0, c0] = TEMPERATURE_STOPS[i - 1];
+    const [f1, c1] = TEMPERATURE_STOPS[i];
+    if (f <= f1) return lerpHex(c0, c1, (f - f0) / (f1 - f0));
+  }
+  return TEMPERATURE_STOPS[TEMPERATURE_STOPS.length - 1][1];
+}
+
+/** Themes.kt temperaturePalette. */
+function temperaturePalette(celsius: number | null, dark: boolean): ThemePalette {
+  const accent = temperatureColor(celsius);
+  const primary = dark ? lerpHex(accent, "#FFFFFF", 0.3) : accent;
+  return {
+    primary,
+    secondary: lerpHex(accent, "#607D8B", 0.45),
+    tertiary: temperatureColor(celsius == null ? null : celsius + 15),
+    backgroundTop: dark ? lerpHex("#0B0F17", accent, 0.3) : lerpHex("#FFFFFF", accent, 0.26),
+    backgroundBottom: dark ? "#07090F" : lerpHex("#FFFFFF", accent, 0.05),
+    // hero = [lerp(accent, black, .55/.3), dark ? lerp(accent, black, .25) : lerp(accent, white, .1)]
+    hero: [
+      lerpHex(accent, "#000000", dark ? 0.55 : 0.3),
+      dark ? lerpHex(accent, "#000000", 0.25) : lerpHex(accent, "#FFFFFF", 0.1),
+    ],
+  };
+}
+
+/**
+ * The static app themes' hero gradient overrides (Themes.kt palette(), the hero() calls) — while
+ * one of these is selected the backdrop and hero card draw it instead of the condition sky,
+ * exactly how the phone's Backdrop.hero replaces the sky gradient. NORTHVANE/brand has no hero
+ * (the Kotlin keeps the condition sky there), and family palettes never override.
+ */
+const APP_HEROES: Partial<Record<PaletteId, { dark: [string, string]; light: [string, string] }>> = {
+  harbor: { dark: ["#0A3A40", "#1D6066"], light: ["#0F5E66", "#3F9EA3"] },
+  evergreen: { dark: ["#14301F", "#2C5A3B"], light: ["#1F4D33", "#4F8A60"] },
+  maple: { dark: ["#5E1A0D", "#8E3A1A"], light: ["#9C2A14", "#E07B2A"] },
+  lupine: { dark: ["#2C1A55", "#563A8C"], light: ["#4B2A8F", "#9A6BD8"] },
+  "app-aurora": { dark: ["#0B1E3A", "#1B6B5A"], light: ["#13294B", "#2E8B6A"] },
+  driftwood: { dark: ["#3D2B1A", "#6B5236"], light: ["#6B4A2B", "#B08C63"] },
+};
+
+/**
+ * The app theme's gradient override for the backdrop/hero, or null to keep the condition sky.
+ * live-sky paints its condition-keyed background (that IS its theme — a live sky, per Themes.kt's
+ * "Follows the sky"); temperature uses its computed hero; statics use the palette's hero stops.
+ */
+export function themeHero(palette: PaletteId, dark: boolean, weather: ThemeWeather): [string, string] | null {
+  const hero = APP_HEROES[palette];
+  if (hero) return dark ? hero.dark : hero.light;
+  if (palette === "live-sky") {
+    const p = skyPalette(weather, dark);
+    return [p.backgroundTop, p.backgroundBottom];
+  }
+  if (palette === "temperature") return temperaturePalette(weather.temperatureC, dark).hero;
+  return null;
+}
+
+/**
+ * schemeFrom's token math for the dynamic themes: containers/on-colors derived exactly like
+ * Themes.kt does (container = lerp(neutral, color, 0.32/0.16); onPrimaryContainer = lerp(primary,
+ * white 0.7 / black 0.55); onSecondaryContainer 0.75/0.6; onTertiaryContainer 0.7/0.55). Written
+ * as the same `--pd-*`, `--pl-*` tokens the static [data-palette] blocks carry, so the stylesheet's
+ * scheme mapping needs no knowledge of which kind a theme is.
+ */
+function schemeTokens(pal: ThemePalette, dark: boolean): Record<string, string> {
+  const neutral = dark ? "#0B0F17" : "#FFFFFF";
+  const p = dark ? "--pd-" : "--pl-";
+  const container = (c: string) => lerpHex(neutral, c, dark ? 0.32 : 0.16);
+  const onContainer = (c: string, on: number, off: number) => lerpHex(c, dark ? "#FFFFFF" : "#000000", dark ? on : off);
+  return {
+    [`${p}primary`]: pal.primary, [`${p}on-primary`]: onColor(pal.primary),
+    [`${p}primary-container`]: container(pal.primary), [`${p}on-primary-container`]: onContainer(pal.primary, 0.7, 0.55),
+    [`${p}secondary`]: pal.secondary, [`${p}on-secondary`]: onColor(pal.secondary),
+    [`${p}secondary-container`]: container(pal.secondary), [`${p}on-secondary-container`]: onContainer(pal.secondary, 0.75, 0.6),
+    [`${p}tertiary`]: pal.tertiary, [`${p}on-tertiary`]: onColor(pal.tertiary),
+    [`${p}tertiary-container`]: container(pal.tertiary), [`${p}on-tertiary-container`]: onContainer(pal.tertiary, 0.7, 0.55),
+    [`${p}glow-1`]: pal.hero ? pal.hero[0] : pal.primary,
+    [`${p}glow-2`]: pal.hero ? pal.hero[1] : pal.secondary,
+  };
+}
+
+let dynamicVars: string[] = [];
+
+/** Live (weather-driven) token writing for the two dynamic themes; statics live in styles.css. */
+function applyDynamicTokens(palette: PaletteId, weather: ThemeWeather): void {
+  const root = document.documentElement;
+  for (const name of dynamicVars) root.style.removeProperty(name);
+  dynamicVars = [];
+  if (!DYNAMIC_PALETTES.includes(palette)) return;
+  const map = {
+    ...schemeTokens(palette === "live-sky" ? skyPalette(weather, true) : temperaturePalette(weather.temperatureC, true), true),
+    ...schemeTokens(palette === "live-sky" ? skyPalette(weather, false) : temperaturePalette(weather.temperatureC, false), false),
+  };
+  for (const [name, value] of Object.entries(map)) root.style.setProperty(name, value);
+  dynamicVars = Object.keys(map);
+}
 
 /**
  * Put the palette, scheme and warning state on the document root; styles.css maps them onto the
  * semantic tokens (no inline var overrides — the family architecture from Music/Health). Only the
- * condition-driven sky stays inline: --hero-top/--hero-bottom via applyBackdrop below.
+ * condition-driven sky stays inline: --hero-top/--hero-bottom via applyBackdrop below. The two
+ * DYNAMIC app themes are the exception: their `--pd-*`, `--pl-*` tokens are computed from the current
+ * weather and written inline (applyDynamicTokens), like the phone recomputes its palette.
  */
-export function applyPalette(dark: boolean, warning: boolean, bold = false, palette: PaletteId = "aurora"): void {
+export function applyPalette(
+  dark: boolean,
+  warning: boolean,
+  bold = false,
+  palette: PaletteId = "aurora",
+  weather: ThemeWeather = { condition: "clear", isDay: true, temperatureC: null },
+): void {
   const root = document.documentElement;
   root.dataset.scheme = dark ? "dark" : "light";
   root.dataset.palette = palette;
+  applyDynamicTokens(palette, weather);
   // Mobile parity: Models.kt hasActiveWarning — only a WARNING-level alert flips Today red; the
   // stylesheet repaints through its :root[data-warning][data-scheme=…] blocks.
   if (warning) root.dataset.warning = ""; else delete root.dataset.warning;
@@ -36,14 +250,6 @@ export function applyPalette(dark: boolean, warning: boolean, bold = false, pale
   if (bold) root.dataset.bold = ""; else delete root.dataset.bold;
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#0B1220" : "#F5F7FB");
 }
-
-export function resolveDark(mode: ThemeMode): boolean {
-  if (mode !== "system") return mode === "dark";
-  return window.matchMedia("(prefers-color-scheme: dark)").matches;
-}
-
-const hexToRgb = (h: string) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-const rgbToHex = (c: number[]) => "#" + c.map((v) => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, "0")).join("");
 
 /** The mobile app's ui/.../WeatherColors.kt skyGradient, keyed by the contract's `condition` strings. */
 export function skyGradient(condition: Condition, isDay: boolean, dark: boolean): [string, string] {

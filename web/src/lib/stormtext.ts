@@ -9,6 +9,7 @@
 import type { Formatter } from "./units";
 import type { ClosureBand, ClosureFactor, ClosureFactorKind, ClosureRisk } from "./closures";
 import type { DriveLevel, DriveReason, DriveReasonKind, DriveWindow, DriveWindowName } from "./drive";
+import type { FloodFactor, FloodFactorKind, FloodRisk } from "./flood";
 
 // ---------- StormV2Text.kt, verbatim ----------
 
@@ -101,6 +102,28 @@ export function stormWindow(from: string, to: string): string {
   return `Storm window: ${from} \u2192 ${to}`;
 }
 
+/** StormV2Text.floodLevel — flood chip: level line under the "Flood risk" title. */
+export function floodLevel(level: "LOW" | "ELEVATED" | "HIGH" | "VERY_HIGH"): string {
+  switch (level) {
+    case "LOW": return ""; // no chip when there is no story
+    case "ELEVATED": return "Flooding possible";
+    case "HIGH": return "Flooding likely where water collects";
+    case "VERY_HIGH": return "Flooding expected: stay clear of low water";
+  }
+}
+
+/** StormV2Text.floodReason — one short line per flood factor kind. */
+export function floodReason(kind: FloodFactorKind): string {
+  switch (kind) {
+    case "ALERT": return "a flood product is issued for the area";
+    case "RAIN_TOTAL": return "a heavy rain total for the day";
+    case "RAIN_RATE": return "rain falling faster than drains can take";
+    case "ANTECEDENT": return "the ground already full from last week's rain";
+    case "FROZEN_RUNOFF": return "frozen ground shedding rain instead of soaking it in";
+    case "RIVER_RISING": return "the nearby river climbing fast";
+  }
+}
+
 // ---------- DriveAbility.kt wording (verdict sentences + windowName) ----------
 
 /** DriveAbility.windowName — the lowercase phrase the verdict sentences slot in. */
@@ -184,6 +207,27 @@ export function closureWhy(risk: ClosureRisk, fmt: Formatter): string[] {
 /** A drive window's why-list: one unit-formatted line per distinct reason. */
 export function driveWhy(window: DriveWindow, fmt: Formatter): string[] {
   return window.reasons.map((r) => driveReasonLine(r, fmt));
+}
+
+/**
+ * StormV2Text.floodReason with its value slotted in (the same platform-glue idiom as
+ * closureFactorLine): the verbatim phrase plus the unit-formatted number the factor carries.
+ * WHY (units): the flood model's metric units per kind — rain totals/rates in mm, the frozen
+ * week as an average high in °C, river stage change in m — from FloodRisk.estimate's own inputs.
+ */
+export function floodReasonLine(factor: FloodFactor, fmt: Formatter): string {
+  const phrase = floodReason(factor.kind);
+  const value =
+    factor.kind === "ALERT" ? factor.detail // quotes the event name, not the floor
+      : factor.kind === "FROZEN_RUNOFF" ? (factor.value == null ? null : fmt.temperatureWithUnit(factor.value))
+        : factor.kind === "RIVER_RISING" ? (factor.value == null ? null : fmt.height(factor.value))
+          : factor.value == null ? null : fmt.precipitation(factor.value); // RAIN_TOTAL / RAIN_RATE / ANTECEDENT
+  return value == null ? phrase : `${phrase} (${value})`;
+}
+
+/** A flood risk's why-list: one line per factor, in the model's scoring order. */
+export function floodWhy(risk: FloodRisk, fmt: Formatter): string[] {
+  return risk.factors.map((f) => floodReasonLine(f, fmt));
 }
 
 /** The tier headline the chips and panels share: "Closures likely (71)" style. */

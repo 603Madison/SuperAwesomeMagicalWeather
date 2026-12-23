@@ -1,8 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink } from "react-router-dom";
-import { Bell, BellOff, CloudSun, MapPin, MonitorSmartphone, Moon, Sun } from "lucide-react";
+import { Bell, BellOff, CloudSun, Download, MapPin, MonitorSmartphone, Moon, Smartphone, Sun } from "lucide-react";
 import { activePlace, sortedPlaces, useIsDark, useSettings, useWeather } from "../lib/state";
-import { PALETTES, type ThemeMode } from "../lib/theme";
+import { APP_PALETTES, PALETTES, type ThemeMode } from "../lib/theme";
 import { HEAT_TYPES } from "../lib/hazards";
 import {
   currentSubscription, getPrefs, permissionState, pushSupported, showLocalTest, subscribePlace,
@@ -79,7 +79,31 @@ export function Settings() {
       </WeatherCard>
 
       <WeatherCard title="Theme color">
-        <div className="theme-picker" role="group" aria-label="Theme color">
+        <p className="theme-group-label">App themes</p>
+        <div className="theme-picker" role="group" aria-label="App themes">
+          {APP_PALETTES.map((p) => {
+            const swatch = dark ? p.dark : p.light;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                className={`theme-choice ${palette === p.id ? "is-selected" : ""}`}
+                aria-pressed={palette === p.id}
+                title={p.description}
+                onClick={() => setPalette(p.id)}
+              >
+                <span
+                  className="theme-swatch"
+                  aria-hidden="true"
+                  style={{ background: `linear-gradient(135deg, ${swatch[0]} 0 50%, ${swatch[1]} 50% 100%)` }}
+                />
+                {p.name}
+              </button>
+            );
+          })}
+        </div>
+        <p className="theme-group-label">Web family</p>
+        <div className="theme-picker" role="group" aria-label="Web family palettes">
           {PALETTES.map((p) => {
             const swatch = dark ? p.dark : p.light;
             return (
@@ -100,7 +124,11 @@ export function Settings() {
             );
           })}
         </div>
-        <p className="fineprint muted">The same themes as the other SuperAwesomeMagical apps. Brand is the app's own blue.</p>
+        <p className="fineprint muted">
+          The phone app's own themes, on the web: the row above mirrors the app's Settings › Theme
+          color (Brand is the app's own blue; Live sky and Temperature follow the current weather).
+          Below are the palettes shared with the other SuperAwesomeMagical apps.
+        </p>
       </WeatherCard>
 
       <WeatherCard title="Default place">
@@ -166,6 +194,29 @@ export function Settings() {
           Service, NOAA ACIS, USGS, NOAA CO-OPS, Open-Meteo, NOAA SWPC and IEM radar; optional API
           keys (including the pollen key) live on the server only.
         </p>
+        <div className="app-links">
+          <p className="app-links-lead">Prefer an app on your phone?</p>
+          <ul>
+            <li>
+              <a href="https://fdroid.link/#https://603madison.github.io/SuperAwesomeMagicalWeather/repo?fingerprint=959FA8D3634E3CF7409BA1D5BD1C438FD68B9FC169C47E429E16800FD076DBBF"
+                target="_blank" rel="noopener noreferrer">
+                <Smartphone size={14} aria-hidden="true" /> Get updates through F-Droid
+              </a>
+              <span className="fineprint muted">
+                One-tap add of <code>https://603madison.github.io/SuperAwesomeMagicalWeather/repo</code>,
+                fingerprint <code>959FA8D3634E3CF7409BA1D5BD1C438FD68B9FC169C47E429E16800FD076DBBF</code> —
+                the same signed APKs as the GitHub releases, so you can switch between the two.
+              </span>
+            </li>
+            <li>
+              <a href="https://github.com/603Madison/SuperAwesomeMagicalWeather/releases/latest"
+                target="_blank" rel="noopener noreferrer">
+                <Download size={14} aria-hidden="true" /> Download the APK
+              </a>
+              <span className="fineprint muted">The latest release, straight from GitHub.</span>
+            </li>
+          </ul>
+        </div>
       </WeatherCard>
     </div>
   );

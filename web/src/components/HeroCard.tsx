@@ -1,8 +1,9 @@
 import type { Current, DayPeriod, IconSpec } from "../lib/types";
+import type { PaletteId } from "../lib/theme";
 import type { Formatter } from "../lib/units";
 import { feelsLikeC } from "../lib/units";
 import { ago, instant } from "../lib/time";
-import { skyGradient, warningGradient } from "../lib/theme";
+import { skyGradient, themeHero, warningGradient } from "../lib/theme";
 import { WeatherIcon } from "./WeatherIcon";
 
 interface HeroCardProps {
@@ -10,6 +11,8 @@ interface HeroCardProps {
   today: DayPeriod | null;
   warning: boolean;
   dark: boolean;
+  /** Settings › Theme color: app themes override the condition sky with their own hero (Themes.kt Backdrop.hero). */
+  palette: PaletteId;
   headline: string | null;
   wear: string | null;
   f: Formatter;
@@ -21,11 +24,13 @@ interface HeroCardProps {
  * the web: the details the phone hides behind "Details" are inline here, because a desktop card
  * has the room (20px/28px radius and white-on-gradient stay).
  */
-export function HeroCard({ current, today, warning, dark, headline, wear, f }: HeroCardProps) {
+export function HeroCard({ current, today, warning, dark, palette, headline, wear, f }: HeroCardProps) {
   const condition = current.condition ?? "unknown";
   const isDay = !current.isNight;
   const icon: IconSpec = current.icon ?? { isDay, codes: [] };
-  const [top, bottom] = warning ? warningGradient(dark) : skyGradient(condition, isDay, dark);
+  const [top, bottom] = warning
+    ? warningGradient(dark)
+    : themeHero(palette, dark, { condition, isDay, temperatureC: current.temperatureC }) ?? skyGradient(condition, isDay, dark);
   // HomeScreen.kt only shows gusts when they clear the wind speed by 8 km/h.
   const gust = current.windGustKph != null && current.windSpeedKph != null && current.windGustKph - current.windSpeedKph >= 8
     ? `, gusts ${f.windSpeed(current.windGustKph)}` : "";

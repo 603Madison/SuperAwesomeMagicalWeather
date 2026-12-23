@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import type { DayPeriod, HistoryResponse, HourPeriod, IconSpec, WeatherAlertItem } from "../lib/types";
+import type { DayPeriod, HistoryResponse, HourPeriod, IconSpec, RiversResponse, WeatherAlertItem } from "../lib/types";
 import type { Formatter } from "../lib/units";
 import { clock, dayName } from "../lib/time";
 import { TEMP_BAR } from "../lib/theme";
@@ -20,11 +20,13 @@ import { Storm2Panels } from "./cards/StormCard2";
  * the ported hazard panels: outage risk, morning frost/black ice and frozen pipes (the mobile
  * ForecastSections/HazardSections panels: chip, factor line, tap-for-prep list).
  */
-export function DailyCard({ daily, hourly, alerts, history, heating, f, timeZone }: {
+export function DailyCard({ daily, hourly, alerts, history, rivers, heating, f, timeZone }: {
   daily: DayPeriod[];
   hourly: HourPeriod[];
   alerts: WeatherAlertItem[];
   history: HistoryResponse | null;
+  /** /api/rivers feeds the flood panel's optional riverine term (nearest gage within 15 km). */
+  rivers: RiversResponse | null;
   /** Settings › Home heating (HeatType ids); shapes the prep steps like mobile. */
   heating: string[];
   f: Formatter;
@@ -39,8 +41,8 @@ export function DailyCard({ daily, hourly, alerts, history, heating, f, timeZone
   // Storm-v2 (issue #26) closure + drive panels for the expansion, same slice discipline as
   // dayHazards (client-side over already-fetched slices, one pass per render).
   const storms = useMemo(
-    () => new Map(daily.map((d) => [d.date, storm2Day(d, daily, hourly, alerts, history, timeZone)])),
-    [daily, hourly, alerts, history, timeZone],
+    () => new Map(daily.map((d) => [d.date, storm2Day(d, daily, hourly, alerts, history, timeZone, rivers)])),
+    [daily, hourly, alerts, history, timeZone, rivers],
   );
   if (daily.length === 0) return null;
   const days = daily.slice(0, 7);
