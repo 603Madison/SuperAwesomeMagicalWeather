@@ -193,8 +193,16 @@ object ForecastDetails {
         return t.toDoubleOrNull() ?: WORDS[t] ?: WORDS.entries.firstOrNull { t.endsWith(it.key) }?.value
     }
 
+    /**
+     * Amounts stated in the period prose, used where the gridpoints are silent. A day the grid
+     * stamped (detailSource GRID) still gets its null-or-zero precipitation/snow/ice and missing
+     * winds filled: NWS grids have shipped a zeroed quantitativePrecipitation against text
+     * promising "1 and 2 inches" (Barrington NH, 2026-12-23), and a web user and a phone user
+     * must not see different numbers for the same storm — the server's TextAmounts.pick applies
+     * this exact rule (null or zero defers to prose that states an amount; a real grid value wins).
+     */
     fun enrichFromText(days: List<DailyForecast>): List<DailyForecast> = days.map { d ->
-        if (d.detailSource != null) return@map d
+        if (d.detailSource != null && d.detailSource != DetailSource.GRID) return@map d
         val text = listOfNotNull(d.dayDetail, d.nightDetail).joinToString(" ")
         if (text.isBlank()) return@map d
         val gustMph = GUST.findAll(text).mapNotNull { it.groupValues[1].toDoubleOrNull() }.maxOrNull()
@@ -204,13 +212,20 @@ object ForecastDetails {
         val iceIn = ICE.findAll(text).mapNotNull { it.groupValues[1].toDoubleOrNull() }.sum().takeIf { ICE.containsMatchIn(text) }
         val rainIn = RAIN.findAll(text).mapNotNull { m -> amount(m.groupValues[2]) ?: amount(m.groupValues[1]) }.sum()
             .takeIf { RAIN.containsMatchIn(text) }
+        // A grid value that says something (non-null, non-zero) wins; silence defers to prose.
+        fun fill(current: Double?, inches: Double?) = when {
+            inches == null -> current
+            current == null || current == 0.0 -> Units.inchesToMm(inches)
+            else -> current
+        }
         d.copy(
-            windMaxKph = windMph?.let(Units::mphToKph),
-            gustMaxKph = gustMph?.let(Units::mphToKph),
-            snowMm = snowIn?.let(Units::inchesToMm),
-            iceMm = iceIn?.let(Units::inchesToMm),
-            precipitationMm = rainIn?.let(Units::inchesToMm),
-            detailSource = if (gustMph != null || snowIn != null || iceIn != null || rainIn != null || windMph != null) DetailSource.TEXT else null,
+            windMaxKph = d.windMaxKph ?: windMph?.let(Units::mphToKph),
+            gustMaxKph = d.gustMaxKph ?: gustMph?.let(Units::mphToKph),
+            snowMm = fill(d.snowMm, snowIn),
+            iceMm = fill(d.iceMm, iceIn),
+            precipitationMm = fill(d.precipitationMm, rainIn),
+            detailSource = d.detailSource
+                ?: if (gustMph != null || snowIn != null || iceIn != null || rainIn != null || windMph != null) DetailSource.TEXT else null,
         )
     }
 }

@@ -97,4 +97,20 @@ class ForecastDetailsTest {
         val quiet = day(LocalDate.of(2026, 7, 6), detail = "Sunny, with a high near 80.")
         assertNull(ForecastDetails.enrichFromText(listOf(quiet)).single().detailSource)
     }
+
+    /** A GRID-stamped day must still take amounts from prose where the grid went silent (Barrington NH, 2026-12-23). */
+    @Test
+    fun textFillsGridStampedDaysButNeverOutranksRealNumbers() {
+        val gridZeroed = day(LocalDate.of(2026, 12, 24), detail = "Rain. Chance of precipitation is 100%. " +
+            "New rainfall amounts between 1 and 2 inches possible.")
+            .copy(detailSource = DetailSource.GRID, precipitationMm = 0.0, snowMm = 0.0, iceMm = 0.0,
+                gustMaxKph = null, windMaxKph = 24.0)
+        val d = ForecastDetails.enrichFromText(listOf(gridZeroed)).single()
+        assertEquals(50.8, d.precipitationMm!!, 0.1) // 2 in: the prose fills the grid's zero
+        assertEquals(24.0, d.windMaxKph!!, 0.1) // real grid wind untouched
+        assertEquals(DetailSource.GRID, d.detailSource) // provenance stays honest
+
+        val gridSaysRain = gridZeroed.copy(precipitationMm = 5.0)
+        assertEquals(5.0, ForecastDetails.enrichFromText(listOf(gridSaysRain)).single().precipitationMm!!, 0.01)
+    }
 }
