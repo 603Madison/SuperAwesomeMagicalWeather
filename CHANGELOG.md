@@ -5,6 +5,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.11.3] - 2026-12-24
+
+### Fixed
+- **One storm, two levels** (owner report, Portsmouth NH): inside the same Flood Watch the 7-day panel said "Power outage risk: Very high / Flood risk: Very high" for today while the storm card's chips said "Elevated" — the chips graded only the *next morning* (Friday's milder numbers) while the card's own totals strip was event-wide. Outage and flood chips now grade the storm's worst **remaining** day, so a chip can never read below a panel of a day the same card totals; school/store closure and drive chips keep answering the morning question they actually pose. The web storm card moves to the identical rule (both platforms pin it in tests now).
+
 ## [2.11.2] - 2026-12-23
 
 ### Changed

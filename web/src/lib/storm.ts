@@ -11,7 +11,8 @@ import { schoolRisk, storesRisk, type ClosureRisk } from "./closures";
 import { driveHourly, driveWindows, type DriveWindow } from "./drive";
 import { estimateFloodRisk, nearestRiverChange, type FloodRisk } from "./flood";
 import {
-  estimateMorningIce, estimateOutage, snowOnGround, type MorningIce, type OutageRisk,
+  estimateMorningIce, estimateOutage, levelRank, snowOnGround,
+  type MorningIce, type OutageLevel, type OutageRisk,
 } from "./hazards";
 
 export interface StormWindow {
@@ -240,16 +241,40 @@ export function stormNotable(h: HourPeriod): boolean {
 }
 
 /**
- * Which morning the storm card's chips speak about — mirroring the phone's rule (shared/.../
- * StormCard2.kt StormV2.view: `storm.days.filter { it > today }.minOrNull() ?: storm.days.maxOrNull()
- * ?: today`): the first storm day AFTER today, or the storm's own (last) day when the event is
- * fully today, falling back to today itself. One small exported helper on purpose — the mobile
- * author expects this may later move into core as StormV2.morningFor, whereupon this becomes the
- * port's re-export.
+ * Which morning the storm card's closure and drive chips speak about — mirroring the phone's
+ * rule (shared/.../StormCard2.kt StormV2.view: `storm.days.filter { it > today }.minOrNull()
+ * ?: storm.days.maxOrNull() ?: today`): the first storm day AFTER today, or the storm's own
+ * (last) day when the event is fully today, falling back to today itself. School delays and
+ * road state are morning questions; the outage and flood chips are not — see stormRiskDays.
+ * One small exported helper on purpose — the mobile author expects this may later move into
+ * core as StormV2.morningFor, whereupon this becomes the port's re-export.
  */
 export function stormMorningFor(stormDays: string[], today: string): string {
   const sorted = [...stormDays].sort();
   return sorted.find((d) => d > today) ?? sorted[sorted.length - 1] ?? today;
+}
+
+/**
+ * Which days the outage and flood chips grade — the phone's 2026-12-24 rule: the storm's
+ * REMAINING days (>= today). The totals strip speaks for the whole event, so a chip must never
+ * read below a day panel of a day inside the same card (Portsmouth: the card said "Elevated"
+ * off tomorrow while today's panel said "Very high" inside one Flood Watch window).
+ */
+export function stormRiskDays(stormDays: string[], today: string): string[] {
+  const picked = [...stormDays].sort().filter((d) => d >= today);
+  return picked.length > 0 ? picked : [stormMorningFor(stormDays, today)];
+}
+
+/** The phone's `maxWithOrNull(compareBy(level, score))` over the candidates (first wins ties). */
+export function worstRisk<R extends { level: OutageLevel; score: number }>(risks: (R | null | undefined)[]): R | null {
+  let best: R | null = null;
+  for (const r of risks) {
+    if (r == null) continue;
+    if (best == null) { best = r; continue; }
+    const byLevel = levelRank[r.level] - levelRank[best.level];
+    if (byLevel > 0 || (byLevel === 0 && r.score > best.score)) best = r;
+  }
+  return best;
 }
 
 /** First → last hour of the storm (see stormNotable). */

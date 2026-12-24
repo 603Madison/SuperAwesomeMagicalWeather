@@ -5,7 +5,9 @@ import app.northvane.core.model.AlertCategory
 import app.northvane.core.model.AlertSeverity
 import app.northvane.core.model.DailyForecast
 import app.northvane.core.model.HourlyForecast
+import app.northvane.core.model.OutageFactor
 import app.northvane.core.model.OutageLevel
+import app.northvane.core.model.OutageRisk
 import app.northvane.core.model.UnitSystem
 import app.northvane.core.model.WeatherAlert
 import app.northvane.core.model.WeatherCondition
@@ -267,8 +269,38 @@ class StormCard2Test {
     }
 
     @Test
-    fun viewCarriesTheDailyAwareTotals() {
-        // Barrington live case through view(): gusts trigger the cockpit while every hourly
+    fun hazardChipsGradeTheWorstRemainingDay() {
+        // Portsmouth NH, 2026-12-24: a Flood Watch starting TODAY with a milder tomorrow inside
+        // the same window. The chips graded the next morning alone, so the cockpit read
+        // "Elevated" directly under today's "Very high" panel. Outage and flood now take the
+        // worst REMAINING storm day; closures and drive keep answering the morning question.
+        val today = LocalDate.parse("2026-01-15") // now = 05:00Z = 00:00 EST, so Jan 15 is today
+        val hours = listOf(
+            hour(2, rainMm = 13.0, gustKph = 80.0),  // today: the storm's real hours, in the 36 h scan
+            hour(26, rainMm = 2.0, gustKph = 30.0),  // tomorrow: same event, weaker
+        )
+        val storm = summary(listOf(today, floodDay), rainMm = 76.0)
+        val dayToday = DailyForecast(today, "Athens", 6.0, 2.0, WeatherCondition.RAIN, true, "Rain", 90,
+            precipitationMm = 100.0,
+            outageRisk = OutageRisk(OutageLevel.VERY_HIGH, 75, listOf(OutageFactor(OutageFactor.Kind.GUSTS, 80.0))))
+        val dayTom = DailyForecast(floodDay, "Athens", 5.0, 1.0, WeatherCondition.RAIN, true, "Rain", 80,
+            precipitationMm = 43.75,
+            outageRisk = OutageRisk(OutageLevel.ELEVATED, 32, listOf(OutageFactor(OutageFactor.Kind.GUSTS, 45.0))))
+        val view = StormV2.view(hours, listOf(dayToday, dayTom), storm, floodZone, now, showOutage = true)
+        assertNotNull(view)
+        assertEquals(OutageLevel.VERY_HIGH, view.outage?.level) // the old rule showed tomorrow's ELEVATED
+        val expToday = StormV2.floodFor(dayToday, hours, emptyList(), emptyList(), floodZone, null)
+        val expTom = StormV2.floodFor(dayTom, hours, emptyList(), emptyList(), floodZone, null)
+        assertNotNull(expToday)
+        assertNotNull(expTom)
+        assertTrue(expToday.score > expTom.score) // fixture sanity: today really is the wetter day
+        // The flood chip now equals the today panel — one storm can no longer wear two levels.
+        assertEquals(expToday.level, view.flood?.level)
+        assertEquals(expToday.score, view.flood?.score)
+    }
+
+    @Test
+    fun viewCarriesTheDailyAwareTotals() {        // Barrington live case through view(): gusts trigger the cockpit while every hourly
         // precip value is zero; the daily entry, text-backed, drives the totals numerals.
         val hours = listOf(hour(2, gustKph = 80.0), hour(3, gustKph = 70.0), hour(4))
         val storm = StormSummary("Soaking rain", PrecipKind.RAIN, hours.first().time, hours.last().time.plusSeconds(3600),

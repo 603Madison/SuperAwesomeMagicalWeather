@@ -3,8 +3,8 @@ import type { DayPeriod, HistoryResponse, HourPeriod, RiversResponse, WeatherAle
 import type { Formatter } from "../../lib/units";
 import type { ClosureRisk } from "../../lib/closures";
 import {
-  STORM2_TRIGGER, gustRuns, storm2Day, stormMorningFor, stormNotable, stormSpan, stormWatch,
-  type Storm2Day,
+  STORM2_TRIGGER, gustRuns, storm2Day, stormMorningFor, stormNotable, stormRiskDays, stormSpan,
+  stormWatch, worstRisk, type Storm2Day,
 } from "../../lib/storm";
 import { closureVisible } from "../../lib/closures";
 import { floodVisible } from "../../lib/flood";
@@ -27,8 +27,9 @@ import { StormTotalsCard } from "./StormTotalsCard";
  * phone's shared/.../ui/home/StormCard2.kt surface for surface: storm-window line, intensity
  * strip in the ui/.../WeatherIcon.kt palette, big-numeral totals, segmented wind-persistence
  * meter, and a risk-chip row (outage, flood, School & work, Stores & deliveries, drive) whose
- * taps expand why-lists. The chips speak for stormMorningFor's morning — the first storm day
- * after today, else the storm's day, exactly like the phone's StormV2.view rule. All numbers come
+ * taps expand why-lists. Closures and drive speak for stormMorningFor's morning; outage and flood
+ * grade the worst of the storm's remaining days (stormRiskDays) — exactly the phone's StormV2.view
+ * rule after the 2026-12-24 "two cards, one storm, two levels" fix. All numbers come
  * from lib/closures.ts / lib/drive.ts / lib/flood.ts, all wording from lib/stormtext.ts.
  */
 export function StormCard2({ hourly, daily, alerts, history, rivers, f, timeZone, fallback = true, id }: {
@@ -61,15 +62,20 @@ export function StormCard2({ hourly, daily, alerts, history, rivers, f, timeZone
   // The strip: first-to-last notable hour, end-exclusive (the phone's StormV2.windowLine).
   const strip = span ? watch.hours.filter((h) => wallMs(h.start) >= wallMs(span.fromWall) && wallMs(h.start) < wallMs(span.toWall)) : watch.hours;
   const runs = gustRuns(watch.hours);
-  // Chips speak for the phone's chosen morning: the first storm day after today, else the
-  // storm's own day (stormMorningFor — rule kept in lib/storm.ts for a later move into core).
-  const morningDate = stormMorningFor([...new Set(watch.hours.filter(stormNotable).map((h) => h.start.slice(0, 10)))], today);
+  const stormDays = [...new Set(watch.hours.filter(stormNotable).map((h) => h.start.slice(0, 10)))];
+  // Closures and drive speak for the phone's chosen morning (stormMorningFor); outage and flood
+  // grade the storm's worst remaining day (stormRiskDays + worstRisk — the phone's 2026-12-24
+  // fix for chips reading "Elevated" under a day panel that says "Very high").
+  const morningDate = stormMorningFor(stormDays, today);
   const morning = bundles.find((b) => b.date === morningDate) ?? null;
+  const riskBundles = stormRiskDays(stormDays, today)
+    .map((d) => bundles.find((b) => b.date === d))
+    .filter((b): b is Storm2Day => b != null);
   const school = morning && closureVisible(morning.school) ? morning.school : null;
   const stores = morning && closureVisible(morning.stores) ? morning.stores : null;
   const drive = morning ? worstLevel(morning.drive, (w) => driveRank[w.level]) : null;
-  const outage = morning?.outage.hasRisk ? morning.outage : null;
-  const flood = morning && floodVisible(morning.flood) ? morning.flood : null;
+  const outage = worstRisk(riskBundles.map((b) => (b.outage.hasRisk ? b.outage : null)));
+  const flood = worstRisk(riskBundles.map((b) => (floodVisible(b.flood) ? b.flood : null)));
   const maxGust = watch.gustKph ?? 0;
   // The numerals are the event's best estimate (lib/storm.ts stormWatch): per hazard the max of
   // the hourly sums and the text-backed daily entries — the Barrington rule, mirrored from the

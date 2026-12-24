@@ -240,12 +240,23 @@ object StormV2 {
         if (hours.isEmpty() || !coming(hours)) return null
         val line = windowLine(hours)
         val strip = line?.let { (from, to) -> hours.filter { !it.time.isBefore(from) && it.time.isBefore(to) } } ?: hours
-        // The chips speak for the next morning the storm affects: the first storm day after
-        // today, or the storm's own day when the event is fully today.
+        // Closures and drive answer a MORNING question, so they speak for the next morning the
+        // storm affects: the first storm day after today, or the storm's own day when the event
+        // is fully today. Outage and flood are not morning questions — the totals strip above
+        // grades the whole event, and grading their chips off one morning alone let the card
+        // display "Elevated" while the day panel above said "Very high" (Portsmouth NH, the
+        // 2026-12-24 Flood Watch: 2.58 in Thursday, a milder Friday inside the same window).
+        // They now grade the storm's worst REMAINING day, so a chip can never sit below a panel
+        // of a day the same card is totals-ing.
         val today = now.atZone(zone).toLocalDate()
         val dayDate = storm.days.filter { it > today }.minOrNull() ?: storm.days.maxOrNull() ?: today
         val day = daily.firstOrNull { it.date == dayDate }
-        val outage = if (showOutage) day?.outageRisk?.takeIf { it.hasRisk } else null
+        val riskDays = storm.days.filter { !it.isBefore(today) }
+            .mapNotNull { d -> daily.firstOrNull { it.date == d } }
+            .ifEmpty { listOfNotNull(day) }
+        val outage = if (showOutage) riskDays
+            .mapNotNull { d -> d.outageRisk?.takeIf { r -> r.hasRisk } }
+            .maxWithOrNull(compareBy({ it.level }, { it.score })) else null
         val school = day?.let { Closures.school(it, hourly, it.morningIce, zone).takeIf { r -> r.visible } }
         val stores = day?.let { d ->
             val adjacent = daily.filter { it.date == dayDate.plusDays(1) || it.date == dayDate.minusDays(1) }
@@ -253,9 +264,9 @@ object StormV2 {
         }
         val driveHours = hourly.filter { it.time.atZone(zone).toLocalDate() == dayDate }
         val drive = day?.takeIf { driveHours.isNotEmpty() }?.let { DriveAbility.report(dayDate, driveHours, zone) }
-        // The flood chip speaks for the same morning: all the hours, since the model windows them
-        // to the day itself, and the day can trail past the 36 h scan.
-        val flood = day?.let { floodFor(it, hourly, history, alerts, zone, riverChange6hM) }
+        val flood = riskDays
+            .mapNotNull { floodFor(it, hourly, history, alerts, zone, riverChange6hM) }
+            .maxWithOrNull(compareBy({ it.level }, { it.score }))
         return StormV2View(
             now = now,
             strip = strip,
@@ -501,7 +512,7 @@ private fun StormRiskChips(v: StormV2View, open: String?, onToggle: (String) -> 
         }
         // Flood risk sits right behind the outage chip on the same four-level ladder (and reuses
         // the outage colors). Visibility rule (applied in StormV2.floodFor): show only when
-        // score >= 20 OR alertEvent != null — quiet weeks show nothing, same as the web will.
+        // score >= 30 OR alertEvent != null — quiet weeks show nothing, same as the web will.
         v.flood?.let {
             add(RiskChipUi("flood", "Flood risk", StormV2Text.floodLevel(it.level), outageColor(it.level), it.factors.map { x -> describeFlood(x, f) }))
         }

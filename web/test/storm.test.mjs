@@ -11,7 +11,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { stormTotals, stormWatch } from "../src/lib/storm.ts";
+import { stormMorningFor, stormRiskDays, stormTotals, stormWatch, worstRisk } from "../src/lib/storm.ts";
 
 // Wall strings the ports pair with nowWallMs(null) in Node's own zone, hour-spaced from "now".
 const pad = (n) => String(n).padStart(2, "0");
@@ -77,4 +77,36 @@ test("the quiet totals fallback card uses the same numbers", () => {
   for (let i = 1; i <= 6; i++) spoke.push({ ...dryHour(i), precipMm: 5 });
   const t2 = stormTotals(spoke, [proseDay({ precipMm: 12 })], null);
   assert.ok(Math.abs(t2.windows[0].rainMm - 30) < 1e-9, "hourly 30 > daily 12 → 30 wins here too");
+});
+
+// The 2026-12-24 chip-day rule (shared/.../StormCard2.kt StormV2.view): outage and flood grade
+// the storm's worst REMAINING day, not just the next morning — Portsmouth NH lived through a
+// cockpit saying "Elevated" while the same storm's today-panel said "Very high". Closures and
+// drive keep the morning rule. Ported helper-by-helper; these pin the parity contract.
+
+test("closures still speak for the next storm morning", () => {
+  assert.equal(stormMorningFor(["2026-01-16", "2026-01-15"], "2026-01-15"), "2026-01-16");
+  assert.equal(stormMorningFor(["2026-01-15"], "2026-01-15"), "2026-01-15"); // fully today
+});
+
+test("hazard chips grade every remaining storm day", () => {
+  assert.deepEqual(stormRiskDays(["2026-01-16", "2026-01-15"], "2026-01-15"), ["2026-01-15", "2026-01-16"]);
+  assert.deepEqual(stormRiskDays(["2026-01-14", "2026-01-15"], "2026-01-15"), ["2026-01-15"]);
+  // A storm already fully past: the morning day, so the chips keep grading something (the
+  // phone's ifEmpty fallback to the chosen day).
+  assert.deepEqual(stormRiskDays(["2026-01-14"], "2026-01-15"), ["2026-01-14"]);
+});
+
+test("worstRisk ranks level first, score as tiebreak, first wins ties (Kotlin maxWithOrNull)", () => {
+  const high = { level: "VERY_HIGH", score: 75 };
+  const mild = { level: "ELEVATED", score: 32 };
+  assert.equal(worstRisk([mild, high]), high); // the Portsmouth case: today beats tomorrow
+  assert.equal(worstRisk([null, mild]), mild);
+  assert.equal(worstRisk([null, undefined]), null);
+  assert.equal(worstRisk([]), null);
+  // Level dominates the score (40 under ELEVATED still loses to HIGH/30).
+  assert.equal(worstRisk([{ level: "ELEVATED", score: 40 }, { level: "HIGH", score: 30 }]).level, "HIGH");
+  const first = { level: "HIGH", score: 50 };
+  assert.equal(worstRisk([first, { level: "HIGH", score: 50 }]), first);
+  assert.equal(worstRisk([first, { level: "HIGH", score: 61 }]).score, 61);
 });
