@@ -18,7 +18,7 @@ anthropic = "3.22.0"
 # The Anthropic SDK brings Jackson 2.19 and OpenTelemetry 1.62, which have known vulnerabilities:
 # these floors raise them to releases with the fixes.
 jackson = "2.23.1"
-opentelemetry = "1.69.0"
+opentelemetry = "1.69.1"
 zxing = "3.5.4"
 datetime = "0.8.0"
 kotlinxIo = "0.9.3"
