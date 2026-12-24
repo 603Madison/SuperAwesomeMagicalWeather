@@ -68,9 +68,13 @@ object FloodRiskModel {
         "Flood Warning" to 85.0, // covers River Flood / Urban & Small City / Areal variants
         "Coastal Flood Message" to 80.0,
         "Tsunami" to 95.0,
-        "Flood Watch" to 60.0,
+        // 2026-12-25 recalibration (owner: "too sensitive again" — a Flood Watch plus ~3 in
+        // read "Very high" with nothing actually over banks): Watches promise POSSIBILITY, so
+        // they floor like an Advisory does — ELEVATED alone — and the rain itself, capped below
+        // the warning rung, carries a wet Watch day up to HIGH.
+        "Flood Watch" to 40.0,
         "Coastal Flood Warning" to 70.0,
-        "Coastal Flood Watch" to 55.0,
+        "Coastal Flood Watch" to 35.0,
         "Flood Advisory" to 40.0,
         "Hydrologic Outlook" to 25.0,
     )
@@ -101,7 +105,9 @@ object FloodRiskModel {
             }
         }
         if (alertFloor > 0.0) factors += FloodFactor(FloodFactor.Kind.ALERT, alertFloor, alertEvent)
-        var score = alertFloor
+        // The score starts from the WATER story; the product joins as a floor at the end
+        // (see the 2026-12-25 note below) — never stacked on top of the rain it warns about.
+        var score = 0.0
 
         // 2) Rain amount and the heaviest hour.
         val total = day.precipitationMm ?: 0.0
@@ -144,6 +150,14 @@ object FloodRiskModel {
                 factors += FloodFactor(FloodFactor.Kind.RIVER_RISING, riverChange6hM)
             }
         }
+
+        // 2026-12-25 (owner, the day after the Portsmouth fix): a product is an AUTHORITY, not
+        // an extra rain gauge. The alert floors the water story rather than summing with it,
+        // and the top rung belongs to the products (or a gauge) that say water is actually
+        // coming over banks — a Watch with three inches reads HIGH, a Warning reads VERY_HIGH.
+        score = maxOf(score, alertFloor)
+        val severe = alertFloor >= 70.0 || (riverChange6hM ?: 0.0) >= 0.6
+        if (!severe && score > 69.0) score = 69.0
 
         val s = score.roundToInt().coerceIn(0, 100)
         val level = when {

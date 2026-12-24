@@ -1,6 +1,6 @@
 {
-    "modelVersion": "4",
-    "comment": "Golden inputs/outputs for closures + drive-ability + flood risk (issue #26 and the flood chip). core StormV2VectorsTest and web/test/storm-v2.test.mjs both assert against this file; regenerate deliberately with -Psamw.genVectors=true.",
+    "modelVersion": "5",
+    "comment": "Golden inputs/outputs for closures + drive-ability + flood risk + outage risk (issue #26, the flood chip, and the 2026-12-25 \"too sensitive again\" recalibration). core StormV2VectorsTest and web/test/storm-v2.test.mjs both assert against this file; regenerate deliberately with -Psamw.genVectors=true.",
     "closures": [
         {
             "name": "quiet dry day",
@@ -666,8 +666,8 @@
                 "riverChange6hM": null
             },
             "expect": {
-                "level": "VERY_HIGH",
-                "score": 80,
+                "level": "HIGH",
+                "score": 69,
                 "alertEvent": null,
                 "factors": [
                     "RAIN_TOTAL"
@@ -846,7 +846,8 @@
                 "rainMm": 0.0,
                 "snowMm": 0.0,
                 "iceMm": 0.0,
-                "thunder": 0
+                "thunder": 0,
+                "alertEvents": []
             },
             "expect": {
                 "level": "ELEVATED",
@@ -866,7 +867,8 @@
                 "rainMm": 0.0,
                 "snowMm": 0.0,
                 "iceMm": 0.0,
-                "thunder": 0
+                "thunder": 0,
+                "alertEvents": []
             },
             "expect": {
                 "level": "HIGH",
@@ -887,7 +889,8 @@
                 "rainMm": 50.8,
                 "snowMm": 0.0,
                 "iceMm": 0.0,
-                "thunder": 0
+                "thunder": 0,
+                "alertEvents": []
             },
             "expect": {
                 "level": "ELEVATED",
@@ -908,7 +911,8 @@
                 "rainMm": 0.0,
                 "snowMm": 0.0,
                 "iceMm": 12.7,
-                "thunder": 0
+                "thunder": 0,
+                "alertEvents": []
             },
             "expect": {
                 "level": "VERY_HIGH",
@@ -929,7 +933,8 @@
                 "rainMm": 0.0,
                 "snowMm": 0.0,
                 "iceMm": 0.0,
-                "thunder": 0
+                "thunder": 0,
+                "alertEvents": []
             },
             "expect": {
                 "level": "VERY_HIGH",
@@ -937,6 +942,56 @@
                 "factors": [
                     "GUSTS",
                     "LEAVES_ON"
+                ]
+            }
+        },
+        {
+            "name": "bare wind-and-rain advisory day stays elevated",
+            "input": {
+                "dayDate": "2026-12-25",
+                "gustKph": 72.4,
+                "windKph": null,
+                "rainMm": 76.2,
+                "snowMm": 0.0,
+                "iceMm": 0.0,
+                "thunder": 0,
+                "alertEvents": [
+                    "Wind Advisory"
+                ]
+            },
+            "expect": {
+                "level": "ELEVATED",
+                "score": 44,
+                "factors": [
+                    "SATURATED_GROUND",
+                    "GUSTS",
+                    "ALERT",
+                    "LEAVES_OFF"
+                ]
+            }
+        },
+        {
+            "name": "same wind under a warning is not capped",
+            "input": {
+                "dayDate": "2026-12-25",
+                "gustKph": 72.4,
+                "windKph": null,
+                "rainMm": 76.2,
+                "snowMm": 0.0,
+                "iceMm": 0.0,
+                "thunder": 0,
+                "alertEvents": [
+                    "High Wind Warning"
+                ]
+            },
+            "expect": {
+                "level": "VERY_HIGH",
+                "score": 71,
+                "factors": [
+                    "ALERT",
+                    "SATURATED_GROUND",
+                    "GUSTS",
+                    "LEAVES_OFF"
                 ]
             }
         }

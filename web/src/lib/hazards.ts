@@ -201,6 +201,17 @@ export function estimateOutage(day: DayPeriod, alerts: WeatherAlertItem[], zone:
   if (leaves < 0.2 && factors.some((f) => windKinds.includes(f.factor.kind))) {
     total = Math.round(total * 0.85);
   }
+  // 2026-12-25 (owner: Barrington sat at HIGH through a Wind Advisory day where power never
+  // flickered — "elevated, but not high unless there's a real storm"): through the bare-tree
+  // season, wind and rain ARE the weather. HIGH+ needs a physical wire-carrier alongside the
+  // wind (ice, snow, thunder, heat), gusts at the damaging line (>= 88 kph ≈ 55 mph — compared
+  // in the raw unit, like the Kotlin), or a product the NWS reserves for damaging wind or ice
+  // (floor >= 60: High Wind Warning, Blizzard, Ice Storm, …). An Advisory is exactly the
+  // "breezy, be aware" product this grid shrugs off. Verbatim port of OutageEstimator.kt.
+  const physical: OutageFactorKind[] = ["ice", "wet_snow", "snow", "thunder", "heat"];
+  const hasPhysical = factors.some((f) => physical.includes(f.factor.kind));
+  const warningWind = factors.some((f) => f.factor.kind === "alert" && f.score >= 60);
+  if (leaves < 0.2 && !hasPhysical && !warningWind && (day.maxGustKph ?? 0) < 88 && total >= 45) total = 44;
   const level: OutageLevel = total >= 70 ? "VERY_HIGH" : total >= 45 ? "HIGH" : total >= 20 ? "ELEVATED" : "LOW";
   const seen = new Set<string>();
   const ordered: OutageFactor[] = [];

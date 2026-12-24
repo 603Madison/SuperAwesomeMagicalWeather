@@ -137,6 +137,19 @@ object OutageEstimator {
         if (leaves < 0.2 && factors.any { it.first.kind in windKinds }) {
             total = (total * 0.85).roundToInt()
         }
+        // 2026-12-25 (owner, from Barrington sitting at HIGH through a Wind Advisory day where
+        // power never flickered): through the bare-tree season, wind and rain ARE the weather —
+        // 45 mph on leafless crowns is not an outage story. HIGH+ now needs a physical
+        // wire-carrier alongside the wind (ice, snow, thunder, heat), gusts at the damaging
+        // line (55 mph), or a product the NWS reserves for damaging/destroying wind or ice
+        // (a floor of 60+: High Wind Warning, Blizzard, Ice Storm, Tropical/Hurricane, Extreme
+        // Wind). An Advisory is exactly the "breezy, be aware" product this grid shrugs off.
+        val physical = setOf(Kind.ICE, Kind.WET_SNOW, Kind.SNOW, Kind.THUNDER, Kind.HEAT)
+        val hasPhysical = factors.any { it.first.kind in physical }
+        val warningWind = factors.any { it.first.kind == Kind.ALERT && it.second >= 60.0 }
+        // 88 kph ≈ 54.7 mph: the damaging-wind line, compared in the raw unit so a "55 mph"
+        // forecast (88.5 kph) is not capped by kph→mph rounding.
+        if (leaves < 0.2 && !hasPhysical && !warningWind && (day.gustMaxKph ?: 0.0) < 88.0 && total >= 45) total = 44
         val level = when {
             total >= 70 -> OutageLevel.VERY_HIGH
             total >= 45 -> OutageLevel.HIGH

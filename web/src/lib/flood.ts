@@ -39,9 +39,12 @@ const ALERT_FLOORS: [string, number][] = [
   ["Flood Warning", 85], // covers River Flood / Urban & Small City / Areal variants
   ["Coastal Flood Message", 80],
   ["Tsunami", 95],
-  ["Flood Watch", 60],
+  // 2026-12-25 recalibration (owner: "too sensitive again"): Watches promise POSSIBILITY, so
+  // they floor like an Advisory does — ELEVATED alone — and the rain itself, capped below the
+  // warning rung, carries a wet Watch day up to HIGH. (Port of FloodRiskModel.ALERT_FLOORS.)
+  ["Flood Watch", 40],
   ["Coastal Flood Warning", 70],
-  ["Coastal Flood Watch", 55],
+  ["Coastal Flood Watch", 35],
   ["Flood Advisory", 40],
   ["Hydrologic Outlook", 25],
 ];
@@ -83,7 +86,9 @@ export function estimateFloodRisk(
     alertEvent = alert.event;
   }
   if (alertFloor > 0) factors.push({ kind: "ALERT", value: alertFloor, detail: alertEvent });
-  let score = alertFloor;
+  // The score starts from the WATER story; the product joins as a floor at the end (see the
+  // 2026-12-25 note before the level mapping) — never stacked on top of the rain it warns about.
+  let score = 0;
 
   // 2) Rain amount and the heaviest hour.
   const total = day.precipMm ?? 0;
@@ -132,6 +137,15 @@ export function estimateFloodRisk(
       factors.push({ kind: "RIVER_RISING", value: riverChange6hM, detail: null });
     }
   }
+
+  // 2026-12-25 (owner, the day after the Portsmouth chip-day fix): a product is an AUTHORITY,
+  // not an extra rain gauge. The alert FLOORS the water story rather than summing with it, and
+  // the top rung belongs to the products (or a gauge) that say water is actually coming over
+  // banks — a Watch with three inches reads HIGH, a Warning reads VERY_HIGH. Verbatim port of
+  // FloodRiskModel.estimate's tail.
+  score = Math.max(score, alertFloor);
+  const severe = alertFloor >= 70 || (riverChange6hM ?? 0) >= 0.6;
+  if (!severe && score > 69) score = 69;
 
   const s = Math.min(Math.max(Math.round(score), 0), 100);
   const level: OutageLevel = s >= 70 ? "VERY_HIGH" : s >= 45 ? "HIGH" : s >= 30 ? "ELEVATED" : "LOW";

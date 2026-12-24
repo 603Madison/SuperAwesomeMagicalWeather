@@ -1,0 +1,1 @@
+Mini is unchanged this release (the fix was to the main app and web risk cards).

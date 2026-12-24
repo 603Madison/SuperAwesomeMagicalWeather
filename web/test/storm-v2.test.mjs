@@ -37,10 +37,10 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const vectors = JSON.parse(readFileSync(path.join(here, "..", "..", "docs", "models", "storm-v2-vectors.json"), "utf8"));
 
 test("vectors file is the modelVersion the ports claim", () => {
-  assert.equal(vectors.modelVersion, "4");
+  assert.equal(vectors.modelVersion, "5");
   assert.equal(vectors.closures.length, 10, "scenario set changed: regenerate and re-check the port");
   assert.equal(vectors.flood.length, 9, "flood scenario set changed: regenerate and re-check the port");
-  assert.equal(vectors.outage.length, 5, "outage scenario set changed: regenerate and re-check the port");
+  assert.equal(vectors.outage.length, 7, "outage scenario set changed: regenerate and re-check the port");
 });
 
 /** Mirror of StormV2VectorsTest.Hour.toModel, in contract units (cm in, cm read). */
@@ -130,7 +130,8 @@ for (const scenario of vectors.flood) {
  * StormV2VectorsTest.computeOutage's DailyForecast, as a contract DayPeriod: the harness's
  * high/low (2 / −4 °C), gust and sustained maxima in km/h, rain and ice in mm — and snow in the
  * contract's cm (the Kotlin carries mm; hazards.ts multiplies back to mm for its ramps, same
- * physical amount). thunderChance → thunderProb; no alerts, like the Kotlin run.
+ * physical amount). thunderChance → thunderProb; alertEvents → plain onset/ends alerts, the
+ * same two the Kotlin harness builds (2026-12-25: the bare wind-and-rain cap keys off them).
  */
 function outageDay(input) {
   return {
@@ -152,7 +153,11 @@ function outageDay(input) {
 for (const scenario of vectors.outage) {
   test(`golden vector (outage): ${scenario.name}`, () => {
     const expect = scenario.expect;
-    const risk = estimateOutage(outageDay(scenario.input), [], ZONE);
+    const alerts = (scenario.input.alertEvents ?? []).map((event) => ({
+      id: `o-${event}`, event,
+      onset: `${scenario.input.dayDate}T12:00:00Z`, ends: `${scenario.input.dayDate}T23:00:00Z`,
+    }));
+    const risk = estimateOutage(outageDay(scenario.input), alerts, ZONE);
     assert.equal(risk.level, expect.level, "outage level");
     assert.equal(risk.score, expect.score, "outage score");
     assert.deepEqual(risk.factors.map((f) => f.kind.toUpperCase()), expect.factors, "outage factors in scoring order");

@@ -5,6 +5,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.11.4] - 2026-12-25
+
+### Changed
+- **Risk ladders, calibrated to lived experience** (owner: Barrington sat at outage "High" through a Wind Advisory day where power never flickered, and flood "Very high" off a Watch plus ~3 in). On the phone and the web alike: a bare-season wind-and-rain day now **caps at Elevated** — High+ needs a physical wire-carrier (ice, snow, thunder, heat), gusts at the damaging line (~55 mph), or a Warning-class wind/ice product. Flood risk stopped double-counting: an NWS product **floors** the rain story instead of adding to it, Watches sit at Advisory strength, and the top rung belongs to Warnings or a gauge genuinely rising fast. Genuine hazards are untouched — the ice-storm and Flash-Flood-Warning vectors still light up exactly as before, and the new golden vectors (model 5) pin both caps on both platforms.
+
 ## [2.11.3] - 2026-12-24
 
 ### Fixed

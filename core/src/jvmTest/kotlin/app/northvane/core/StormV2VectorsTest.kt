@@ -148,6 +148,7 @@ class StormV2VectorsTest {
         val snowMm: Double = 0.0,
         val iceMm: Double = 0.0,
         val thunder: Int = 0,
+        val alertEvents: List<String> = emptyList(),
     )
 
     private val outageCases = listOf(
@@ -156,6 +157,14 @@ class StormV2VectorsTest {
         OutageCase("gusts plus two inches of rain", "2026-12-26", 72.4, rainMm = 50.8),
         OutageCase("ice storm with wind keeps its ceiling", "2027-01-08", 64.4, iceMm = 12.7),
         OutageCase("leaf-on October gusts", "2027-10-01", 88.5),
+        // Barrington 2026-12-25 (owner: "should be elevated, not high unless there's a real
+        // storm"): 45 mph gusts + 3 in of rain under a Wind Advisory, power never flickered.
+        OutageCase("bare wind-and-rain advisory day stays elevated", "2026-12-25", 72.4,
+            rainMm = 76.2, alertEvents = listOf("Wind Advisory")),
+        // The exemption: the same day under a High Wind Warning (damaging-wind product, floor
+        // 60) is a real storm and earns HIGH+ again.
+        OutageCase("same wind under a warning is not capped", "2026-12-25", 72.4,
+            rainMm = 76.2, alertEvents = listOf("High Wind Warning")),
     )
 
     @Test
@@ -193,8 +202,8 @@ class StormV2VectorsTest {
     fun generateWhenAsked() {
         if (System.getProperty("samw.genVectors") != "true") return
         val root = buildJsonObject {
-            put("modelVersion", "4")
-            put("comment", "Golden inputs/outputs for closures + drive-ability + flood risk (issue #26 and the flood chip). " +
+            put("modelVersion", "5")
+            put("comment", "Golden inputs/outputs for closures + drive-ability + flood risk + outage risk (issue #26, the flood chip, and the 2026-12-25 \"too sensitive again\" recalibration). " +
                 "core StormV2VectorsTest and web/test/storm-v2.test.mjs both assert against this " +
                 "file; regenerate deliberately with -Psamw.genVectors=true.")
             putJsonArray("closures") {
@@ -229,6 +238,7 @@ class StormV2VectorsTest {
                         put("snowMm", o.snowMm)
                         put("iceMm", o.iceMm)
                         put("thunder", o.thunder)
+                        putJsonArray("alertEvents") { o.alertEvents.forEach { add(JsonPrimitive(it)) } }
                     })
                     put("expect", computeOutage(o))
                 })
@@ -247,7 +257,13 @@ class StormV2VectorsTest {
         val day = DailyForecast(LocalDate.parse(o.dayDate), "place", 2.0, -4.0, WeatherCondition.WINDY, true, "Windy", 60,
             gustMaxKph = o.gustKph, windMaxKph = o.windKph, precipitationMm = o.rainMm.takeIf { it > 0.0 },
             snowMm = o.snowMm.takeIf { it > 0.0 }, iceMm = o.iceMm.takeIf { it > 0.0 }, thunderChance = o.thunder.takeIf { it > 0 })
-        val risk = app.northvane.core.outage.OutageEstimator.estimate(day, emptyList(), zone)
+        val alerts = o.alertEvents.map { event ->
+            WeatherAlert(id = "o-$event", threadId = "o-$event", event = event, headline = null,
+                description = null, instruction = null, severity = app.northvane.core.model.AlertSeverity.MODERATE,
+                urgency = null, certainty = null, category = app.northvane.core.model.AlertCategory.OTHER,
+                onset = app.northvane.core.time.Instant.parse("${o.dayDate}T12:00:00Z"), expires = app.northvane.core.time.Instant.parse("${o.dayDate}T23:00:00Z"))
+        }
+        val risk = app.northvane.core.outage.OutageEstimator.estimate(day, alerts, zone)
         return buildJsonObject {
             put("level", risk.level.name)
             put("score", risk.score)
