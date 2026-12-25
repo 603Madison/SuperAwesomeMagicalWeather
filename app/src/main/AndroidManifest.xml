@@ -84,5 +84,13 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
+
+        <!-- One weather line for the phone's own lock screen (SuperAwesomeMagicalMobile). The permission belongs to
+             the system, so other apps can't read it. -->
+        <provider
+            android:name=".glance.WeatherGlanceProvider"
+            android:authorities="app.northvane.weather.glance"
+            android:exported="true"
+            android:permission="android.permission.STATUS_BAR_SERVICE" />
     </application>
 </manifest>

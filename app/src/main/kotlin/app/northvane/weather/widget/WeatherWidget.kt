@@ -86,6 +86,7 @@ class WeatherWidget : AppWidgetProvider() {
         /** Fire-and-forget [updateAll], e.g. after the app downloads a forecast. */
         fun requestUpdate(context: Context) {
             app.northvane.weather.tile.WeatherTileService.requestUpdate(context)
+            app.northvane.weather.glance.WeatherGlanceProvider.notifyChanged(context)
             val container = (context.applicationContext as NorthvaneApp).container
             container.applicationScope.launch { runCatching { updateAll(context) } }
         }

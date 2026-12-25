@@ -5,6 +5,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **The weather on SuperAwesomeMagicalMobile's lock screen**: the app now offers the system one line, like "54°. Rain from 3 PM", or a warning's name while one is active. No place name, nothing older than two hours, and only the phone's own system can read it. While the lock screen asks for it, the forecast refreshes at most about hourly, within Backwoods limits. On other phones nothing changes.
+
 ## [2.11.4] - 2026-12-25
 
 ### Changed

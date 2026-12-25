@@ -430,6 +430,13 @@ it and adds a caution. About 15–30 KB per update, at most hourly.
   clouds under 85%. Nothing to say, no notification.
 - **Quick Settings tile:** reads the last saved forecast when the shade opens
   (never downloads): temperature, place and the headline's first sentence.
+- **Lock screen line (SuperAwesomeMagicalMobile only):** the system reads one
+  line from the last saved forecast: temperature and the headline's first
+  sentence, or an active warning's name. No place name, and nothing from a
+  forecast over two hours old. If the forecast is over 45 minutes old when the
+  system asks, one background download is booked (within Backwoods limits, at
+  most one every 15 minutes if downloads fail). Reading it takes a permission
+  only the system can hold.
 - **Send places to Mini:** the QR code holds "SAMW1:" and a base64url list of
   up to 12 names with latitude and longitude to 4 decimals; nothing else. Mini
   photographs it with the camera app (no camera permission), decodes it with
