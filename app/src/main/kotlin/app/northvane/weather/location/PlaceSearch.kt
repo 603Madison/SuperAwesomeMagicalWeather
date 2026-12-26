@@ -5,6 +5,8 @@ import android.location.Address
 import android.location.Geocoder
 import android.os.Build
 import app.northvane.core.model.GeoPoint
+import app.northvane.core.net.HttpEngine
+import app.northvane.core.owm.OpenMeteoPlaces
 import app.northvane.core.owm.OwmClient
 import app.northvane.core.owm.PlaceResult
 import app.northvane.weather.SecretStore
@@ -19,24 +21,30 @@ import kotlin.coroutines.resume
 
 /**
  * Turns a typed place name into coordinates. Uses the platform Geocoder (no API
- * key; on most devices backed by the system's location services), then
- * OpenWeatherMap's geocoder if the user has configured a key. Plain
+ * key; on most devices backed by the system's location services). Phones without
+ * one, such as those without Google, ask Open-Meteo's free geocoder instead.
+ * Then OpenWeatherMap's geocoder if the user has configured a key. Plain
  * "lat, lon" input is accepted directly.
  */
 class AndroidPlaceSearch(
     private val context: Context,
+    http: HttpEngine,
     private val owm: OwmClient,
     private val secrets: SecretStore,
     private val settings: SettingsRepository,
 ) : app.northvane.weather.PlaceSearch {
+    private val openMeteo = OpenMeteoPlaces(http)
+
     override suspend fun search(query: String): List<PlaceResult> {
         val q = query.trim().take(100)
         if (q.length < 2) return emptyList()
         parseCoordinates(q)?.let { p ->
             return listOf(PlaceResult("${GeoPoint.format(p.latitude)}, ${GeoPoint.format(p.longitude)}", p.latitude, p.longitude))
         }
-        val platform = if (Geocoder.isPresent()) runCatching { geocode(q) }.getOrDefault(emptyList()) else emptyList()
-        if (platform.isNotEmpty()) return platform
+        val found = runCatching {
+            if (Geocoder.isPresent()) geocode(q) else openMeteo.search(q, Locale.getDefault().language)
+        }.getOrDefault(emptyList())
+        if (found.isNotEmpty()) return found
 
         val key = if (settings.settings.first().owmEnabled) {
             withContext(Dispatchers.IO) { secrets.get(SecretStore.OWM_API_KEY) }

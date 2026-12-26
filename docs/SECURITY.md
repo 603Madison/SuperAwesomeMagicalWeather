@@ -151,8 +151,9 @@ weather services described below.
   saved New England 511 or TomTom key and the traffic cache.
 - All of these hosts are HTTPS-only with system CAs in the network security config.
 - Place search uses the platform `Geocoder` (on most devices this is backed
-  by the system location provider) and OpenWeatherMap geocoding only if the
-  user enabled OWM.
+  by the system location provider). A phone without one asks
+  geocoding-api.open-meteo.com, which gets only the typed text.
+  OpenWeatherMap geocoding is used only if the user enabled OWM.
 - The optional NWS contact email is sent only to weather.gov, inside the
   User-Agent header, as NWS requests.
 
