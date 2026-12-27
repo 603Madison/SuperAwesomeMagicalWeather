@@ -162,9 +162,17 @@ class StormV2VectorsTest {
         OutageCase("bare wind-and-rain advisory day stays elevated", "2026-12-25", 72.4,
             rainMm = 76.2, alertEvents = listOf("Wind Advisory")),
         // The exemption: the same day under a High Wind Warning (damaging-wind product, floor
-        // 60) is a real storm and earns HIGH+ again.
+        // 60) is a real storm and earns HIGH again.
         OutageCase("same wind under a warning is not capped", "2026-12-25", 72.4,
             rainMm = 76.2, alertEvents = listOf("High Wind Warning")),
+        // Portsmouth 2026-12-28 (owner, second call: "Very high should be reserved for like, a
+        // category 4 hurricane or record-breaking ice storm"): the bare-season 56 mph nor'easter
+        // with rain and a High Wind WATCH stops at HIGH — wind alone, however loud.
+        OutageCase("bare 56 mph nor'easter stops at high", "2026-12-28", 90.1, windKph = 49.9,
+            rainMm = 94.7, alertEvents = listOf("High Wind Watch")),
+        // And the red end of the spectrum stays reachable: hurricane-force wind under a
+        // Hurricane Warning (floor 85) is exactly what VERY_HIGH means.
+        OutageCase("hurricane warning keeps its red", "2027-09-15", 160.9, alertEvents = listOf("Hurricane Warning")),
     )
 
     @Test
@@ -202,8 +210,8 @@ class StormV2VectorsTest {
     fun generateWhenAsked() {
         if (System.getProperty("samw.genVectors") != "true") return
         val root = buildJsonObject {
-            put("modelVersion", "5")
-            put("comment", "Golden inputs/outputs for closures + drive-ability + flood risk + outage risk (issue #26, the flood chip, and the 2026-12-25 \"too sensitive again\" recalibration). " +
+            put("modelVersion", "6")
+            put("comment", "Golden inputs/outputs for closures + drive-ability + flood risk + outage risk (issue #26, the flood chip, and the 2026-12-25 + 2026-12-27 \"too sensitive\" recalibrations). " +
                 "core StormV2VectorsTest and web/test/storm-v2.test.mjs both assert against this " +
                 "file; regenerate deliberately with -Psamw.genVectors=true.")
             putJsonArray("closures") {

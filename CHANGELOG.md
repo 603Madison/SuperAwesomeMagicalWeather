@@ -5,6 +5,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.11.5] - 2026-12-27
+
+### Changed
+- **Very high is now reserved for the events that actually flatten grids** (owner: Portsmouth jumping Elevated → Very high on ten extra mph of bare-tree gusts — "very high should be like a category 4 hurricane or record-breaking ice storm, and this is not that"). The outage model caps at **High** whenever no physical wire-carrier (ice, wet snow, thunder, heat) is in play and the NWS product is below the major tier (Ice Storm Warning, Extreme Wind Warning, Hurricane Warning unlock the red): the 56 mph, 3.8-in Monday nor'easter reads High, the 0.5″ ice storm still reads Very high, the hurricane stays red. This replaces the earlier wind-only ceiling, which a saturated-ground note or a watch quietly unlocked. Golden vectors (model 6) pin both ends — "bare 56 mph nor'easter stops at high" and "hurricane warning keeps its red" — identically on phone and web.
+
 ## [2.11.4] - 2026-12-25
 
 ### Changed

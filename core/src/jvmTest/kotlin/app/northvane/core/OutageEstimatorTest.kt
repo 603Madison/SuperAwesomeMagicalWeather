@@ -43,7 +43,13 @@ class OutageEstimatorTest {
     }
 
     @Test
-    fun damagingWindIsVeryHigh() = assertEquals(OutageLevel.VERY_HIGH, risk(day("2026-11-03", gustMph = 65.0)).level)
+    fun damagingWindIsHighButNotRedAlone() {
+        // 2026-12-27 owner rule: red is a category-4 / record-ice-storm rung. Wind with no
+        // physical wire-carrier caps at HIGH, even 65 mph on late foliage (the majorAlert
+        // ceiling in OutageEstimator.kt, vector "hurricane warning keeps its red" pins the
+        // case where red stays reachable).
+        assertEquals(OutageLevel.HIGH, risk(day("2026-11-03", gustMph = 65.0)).level)
+    }
 
     @Test
     fun iceStormThresholds() {

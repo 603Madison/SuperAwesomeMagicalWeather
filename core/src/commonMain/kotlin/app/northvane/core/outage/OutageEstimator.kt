@@ -124,14 +124,7 @@ object OutageEstimator {
 
         val scores = factors.map { it.second }.sortedDescending()
         var total = ((scores.firstOrNull() ?: 0.0) + 0.3 * scores.drop(1).sum()).coerceIn(0.0, 100.0).roundToInt()
-        // Wind alone (plus explanatory notes) never tops out "very high" on this grid: bare
-        // winter nor'easters routinely hit 50 mph on the seacoast without bringing lines down
-        // the way an ice storm does. VERY_HIGH needs one physical co-factor alongside wind —
-        // ice, snow, thunder, saturated ground, heat, or an alert. (Owner request, 2026-12-23,
-        // after Portsmouth read VERY_HIGH on gusts-only Thursday; the web's hazards.ts mirrors.)
         val windKinds = setOf(Kind.GUSTS, Kind.SUSTAINED_WIND)
-        val onlyWind = factors.isNotEmpty() && factors.all { it.first.kind in windKinds }
-        if (onlyWind && total >= 70) total = 69
         // Bare trees (the leaves-off season the estimator already models) shed gust damage too:
         // a mild seasonal trim on wind-driven scores, so 40 mph January gusts sit at ELEVATED.
         if (leaves < 0.2 && factors.any { it.first.kind in windKinds }) {
@@ -139,17 +132,26 @@ object OutageEstimator {
         }
         // 2026-12-25 (owner, from Barrington sitting at HIGH through a Wind Advisory day where
         // power never flickered): through the bare-tree season, wind and rain ARE the weather —
-        // 45 mph on leafless crowns is not an outage story. HIGH+ now needs a physical
+        // 45 mph on leafless crowns is not an outage story. HIGH+ needs a physical
         // wire-carrier alongside the wind (ice, snow, thunder, heat), gusts at the damaging
-        // line (55 mph), or a product the NWS reserves for damaging/destroying wind or ice
-        // (a floor of 60+: High Wind Warning, Blizzard, Ice Storm, Tropical/Hurricane, Extreme
-        // Wind). An Advisory is exactly the "breezy, be aware" product this grid shrugs off.
+        // line (>= 88 kph ≈ 55 mph, compared in raw kph so a "55 mph" forecast isn't capped by
+        // unit rounding), or a product the NWS reserves for damaging wind (a floor of 60+:
+        // High Wind Warning, Blizzard, Ice Storm, Tropical/Hurricane, Extreme Wind). An
+        // Advisory or a Watch is exactly the "be aware" product this grid shrugs off.
         val physical = setOf(Kind.ICE, Kind.WET_SNOW, Kind.SNOW, Kind.THUNDER, Kind.HEAT)
         val hasPhysical = factors.any { it.first.kind in physical }
         val warningWind = factors.any { it.first.kind == Kind.ALERT && it.second >= 60.0 }
-        // 88 kph ≈ 54.7 mph: the damaging-wind line, compared in the raw unit so a "55 mph"
-        // forecast (88.5 kph) is not capped by kph→mph rounding.
         if (leaves < 0.2 && !hasPhysical && !warningWind && (day.gustMaxKph ?: 0.0) < 88.0 && total >= 45) total = 44
+        // 2026-12-27 (owner, the second call: Portsmouth at 56 mph with no ice or snow flung
+        // from Elevated to VERY_HIGH by ten miles of wind — "Very high should be reserved for
+        // like, a category 4 hurricane or record-breaking ice storm with insane wind, and this
+        // is not that"): the top rung needs a physical wire-carrier in the factors, or a
+        // product the NWS only issues for major events (floor >= 70: Ice Storm Warning,
+        // Extreme Wind Warning, Hurricane Warning). Wind and rain, however loud, stop at HIGH;
+        // this replaces the 2026-12-23 wind-only ceiling, which a saturated-ground term or a
+        // watch quietly unlocked.
+        val majorAlert = factors.any { it.first.kind == Kind.ALERT && it.second >= 70.0 }
+        if (!hasPhysical && !majorAlert && total >= 70) total = 69
         val level = when {
             total >= 70 -> OutageLevel.VERY_HIGH
             total >= 45 -> OutageLevel.HIGH

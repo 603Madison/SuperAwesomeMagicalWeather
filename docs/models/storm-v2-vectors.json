@@ -1,6 +1,6 @@
 {
-    "modelVersion": "5",
-    "comment": "Golden inputs/outputs for closures + drive-ability + flood risk + outage risk (issue #26, the flood chip, and the 2026-12-25 \"too sensitive again\" recalibration). core StormV2VectorsTest and web/test/storm-v2.test.mjs both assert against this file; regenerate deliberately with -Psamw.genVectors=true.",
+    "modelVersion": "6",
+    "comment": "Golden inputs/outputs for closures + drive-ability + flood risk + outage risk (issue #26, the flood chip, and the 2026-12-25 + 2026-12-27 \"too sensitive\" recalibrations). core StormV2VectorsTest and web/test/storm-v2.test.mjs both assert against this file; regenerate deliberately with -Psamw.genVectors=true.",
     "closures": [
         {
             "name": "quiet dry day",
@@ -937,8 +937,8 @@
                 "alertEvents": []
             },
             "expect": {
-                "level": "VERY_HIGH",
-                "score": 86,
+                "level": "HIGH",
+                "score": 69,
                 "factors": [
                     "GUSTS",
                     "LEAVES_ON"
@@ -985,13 +985,63 @@
                 ]
             },
             "expect": {
-                "level": "VERY_HIGH",
-                "score": 71,
+                "level": "HIGH",
+                "score": 69,
                 "factors": [
                     "ALERT",
                     "SATURATED_GROUND",
                     "GUSTS",
                     "LEAVES_OFF"
+                ]
+            }
+        },
+        {
+            "name": "bare 56 mph nor'easter stops at high",
+            "input": {
+                "dayDate": "2026-12-28",
+                "gustKph": 90.1,
+                "windKph": 49.9,
+                "rainMm": 94.7,
+                "snowMm": 0.0,
+                "iceMm": 0.0,
+                "thunder": 0,
+                "alertEvents": [
+                    "High Wind Watch"
+                ]
+            },
+            "expect": {
+                "level": "HIGH",
+                "score": 69,
+                "factors": [
+                    "GUSTS",
+                    "SATURATED_GROUND",
+                    "ALERT",
+                    "SUSTAINED_WIND",
+                    "LEAVES_OFF"
+                ]
+            }
+        },
+        {
+            "name": "hurricane warning keeps its red",
+            "input": {
+                "dayDate": "2027-09-15",
+                "gustKph": 160.9,
+                "windKph": null,
+                "rainMm": 0.0,
+                "snowMm": 0.0,
+                "iceMm": 0.0,
+                "thunder": 0,
+                "alertEvents": [
+                    "Hurricane Warning"
+                ]
+            },
+            "expect": {
+                "level": "VERY_HIGH",
+                "score": 100,
+                "factors": [
+                    "GUSTS",
+                    "ALERT",
+                    "LEAVES_ON"
                 ]
             }
         }

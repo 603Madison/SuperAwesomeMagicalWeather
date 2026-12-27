@@ -1,0 +1,1 @@
+The main app and web power-outage ladder was recalibrated (very high is reserved for ice/snow/major-wind events). Mini is unchanged.

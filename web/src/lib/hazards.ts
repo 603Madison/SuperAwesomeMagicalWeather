@@ -187,15 +187,11 @@ export function estimateOutage(day: DayPeriod, alerts: WeatherAlertItem[], zone:
   const scores = factors.map((f) => f.score).sort((a, b) => b - a);
   const rest = scores.slice(1).reduce((s, v) => s + v, 0);
   let total = Math.round(Math.min(Math.max((scores[0] ?? 0) + 0.3 * rest, 0), 100)); // the Kotlin rounds before the cap/trim
-  // Wind alone (plus explanatory notes) never tops out "very high" on this grid: bare
-  // winter nor'easters routinely hit 50 mph on the seacoast without bringing lines down the
-  // way an ice storm does. VERY_HIGH needs one physical co-factor alongside wind — ice, snow,
-  // thunder, saturated ground, heat, or an alert. (Owner request, 2026-12-23, after Portsmouth
-  // read VERY_HIGH on gusts-only Thursday; verbatim port of OutageEstimator.kt's windKinds/
-  // onlyWind block — explanatory leaves/ground notes stay outside windKinds, exactly as there.)
+  // Wind alone (plus explanatory notes) never tops out "very high" on this grid — and since
+  // 2026-12-27 neither does wind plus rain: see the two ceilings below, a verbatim port of
+  // OutageEstimator.kt's post-trim block (explanatory leaves/ground notes stay outside
+  // windKinds, exactly as there.)
   const windKinds: OutageFactorKind[] = ["gusts", "sustained_wind"];
-  const onlyWind = factors.length > 0 && factors.every((f) => windKinds.includes(f.factor.kind));
-  if (onlyWind && total >= 70) total = 69;
   // Bare trees (the leaves-off season the estimator already models) shed gust damage too: a
   // mild seasonal trim on wind-driven scores, so 40 mph January gusts sit at ELEVATED.
   if (leaves < 0.2 && factors.some((f) => windKinds.includes(f.factor.kind))) {
@@ -212,6 +208,12 @@ export function estimateOutage(day: DayPeriod, alerts: WeatherAlertItem[], zone:
   const hasPhysical = factors.some((f) => physical.includes(f.factor.kind));
   const warningWind = factors.some((f) => f.factor.kind === "alert" && f.score >= 60);
   if (leaves < 0.2 && !hasPhysical && !warningWind && (day.maxGustKph ?? 0) < 88 && total >= 45) total = 44;
+  // 2026-12-27 (owner, second call): VERY_HIGH is reserved for a physical wire-carrier (ice,
+  // snow, thunder, heat) or a product the NWS only issues for major events (floor >= 70: Ice
+  // Storm Warning, Extreme Wind Warning, Hurricane Warning). A bare 56 mph nor'easter, however
+  // loud, stops at HIGH. Port of OutageEstimator.kt's majorAlert ceiling.
+  const majorAlert = factors.some((f) => f.factor.kind === "alert" && f.score >= 70);
+  if (!hasPhysical && !majorAlert && total >= 70) total = 69;
   const level: OutageLevel = total >= 70 ? "VERY_HIGH" : total >= 45 ? "HIGH" : total >= 20 ? "ELEVATED" : "LOW";
   const seen = new Set<string>();
   const ordered: OutageFactor[] = [];
