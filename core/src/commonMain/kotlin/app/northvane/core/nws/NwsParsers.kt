@@ -88,7 +88,9 @@ object NwsParsers {
 
     fun parseObservation(json: String, fallbackStationName: String?): CurrentConditions {
         val p = root(json).obj("properties") ?: throw ParseException("Observation has no properties")
-        val description = p.str("textDescription")?.takeIf { it.isNotBlank() }
+        // Server Nws.kt's rule, mirrored: NWS's literal "Unknown" (sparse station obs) is no
+        // description, so the UI's condition.label fallback wins instead of printing the word.
+        val description = p.str("textDescription")?.takeIf { it.isNotBlank() && !it.equals("Unknown", ignoreCase = true) }
         val icon = NwsIcons.parse(p.str("icon"))
         val temperature = p.quant("temperature")?.toCelsius()
         val humidity = p.quant("relativeHumidity")?.toPercent()

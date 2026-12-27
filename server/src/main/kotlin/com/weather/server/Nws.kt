@@ -363,7 +363,11 @@ object NwsApi {
     /** Latest observation (mobile NwsParsers.parseObservation + JsonExt.quant), metric, null-safe. */
     fun parseObservation(element: JsonElement, fallbackStationName: String?): Observed {
         val p = element.asObj()?.obj("properties") ?: throw ApiError.upstream("The observation has no data.")
-        val description = p.str("textDescription")?.takeIf { it.isNotBlank() }
+        // NWS spells out "Unknown" for sparse aviation observations (Pease AFB does it every
+        // evening); that is no description, not a description. null lets every client fall back
+        // to its icon-derived label instead of printing the word (owner: web hero read
+        // "Unknown" under 45° while the phone showed a dash).
+        val description = p.str("textDescription")?.takeIf { it.isNotBlank() && !it.equals("Unknown", ignoreCase = true) }
         val icon = NwsIcons.parse(p.str("icon"))
         val temperature = p.quant("temperature")?.toCelsius()
         val humidity = p.quant("relativeHumidity")?.toPercent()

@@ -106,5 +106,8 @@ function shortenStation(name: string): string {
 }
 
 function conditionLabel(condition: string): string {
+  // The phone's UNKNOWN label is an em dash (WeatherCondition.kt); a literal "Unknown" on the
+  // hero just reads like a bug. Same fallback voice on both.
+  if (condition === "unknown") return "—";
   return condition.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
 }

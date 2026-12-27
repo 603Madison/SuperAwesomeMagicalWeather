@@ -149,7 +149,9 @@ function Root() {
 
   // Tab title: "68° Mostly Clear · Athens, GA".
   useEffect(() => {
-    const text = current?.text ?? (current?.condition ? current.condition.replace(/_/g, " ") : null);
+    // "unknown" never reads as a condition (the phone's fallback is an em dash) — keep the tab honest.
+    const raw = current?.text ?? (current?.condition && current.condition !== "unknown" ? current.condition.replace(/_/g, " ") : null);
+    const text = raw === "Unknown" || current?.condition === "unknown" ? null : raw;
     const name = home?.nickname ?? "";
     document.title = current?.temperatureC != null && text
       ? `${f.temperature(current.temperatureC)} ${text.charAt(0).toUpperCase() + text.slice(1)}${name ? ` · ${name}` : ""}`
