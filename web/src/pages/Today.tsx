@@ -18,7 +18,6 @@ import { Notice, Skeleton } from "../components/ui";
 import { AirCard } from "../components/cards/AirCard";
 import { AuroraCard } from "../components/cards/AuroraCard";
 import { StormCard2 } from "../components/cards/StormCard2";
-import { RainCheckCard } from "../components/cards/RainCheckCard";
 import { RiversCard } from "../components/cards/RiversCard";
 import { TidesCard } from "../components/cards/TidesCard";
 import { PollenCard } from "../components/cards/PollenCard";
@@ -123,6 +122,13 @@ export function Today({ onSearch }: { onSearch: () => void }) {
             pollenIndex={pollenWorst}
           />
         )}
+        {/* Front and center (owner, 2026-12-27): the storm card leads the content column,
+            where the phone puts TodayCard.STORM — first movable card under the glance row —
+            not buried in the side rail. Quiet days fall back to the totals card in place. */}
+        {forecast && (
+          <StormCard2 hourly={forecast.hourly} daily={forecast.daily} alerts={alerts} history={history}
+            rivers={rivers} f={f} timeZone={zone} />
+        )}
         <div className="today-subgrid">
           {forecast && <HourlyTable hourly={forecast.hourly} f={f} timeZone={zone} />}
           {forecast && (
@@ -136,11 +142,6 @@ export function Today({ onSearch }: { onSearch: () => void }) {
       <aside className="today-rail" aria-label="At a glance">
         {air && <AirCard air={air} />}
         {day0 && <SunArc sunrise={day0.sunrise} sunset={day0.sunset} nowMinutes={nowMin} />}
-        {forecast && (
-          <StormCard2 hourly={forecast.hourly} daily={forecast.daily} alerts={alerts} history={history}
-            rivers={rivers} f={f} timeZone={zone} />
-        )}
-        <RainCheckCard history={history} daily={forecast?.daily ?? []} f={f} timeZone={zone} />
         {aurora && forecast && (
           <AuroraCard bands={aurora.bands} zone={zone} latitude={home?.lat ?? null} longitude={home?.lon ?? null}
             hourly={forecast.hourly} daily={forecast.daily} />

@@ -101,8 +101,13 @@ data class AppSettings(
     val tidesEnabled: Boolean = true,
     /** During a warning, watch or advisory: when it starts, its worst hours and when it ends, on Alerts and Today. */
     val stormTimelineEnabled: Boolean = true,
-    /** "Did it rain?" card: rain chances against the rain that fell here. */
-    val rainCheckEnabled: Boolean = true,
+    /**
+     * "Did it rain?" card: rain chances against the rain that fell here. Off by default from
+     * 2026-12-27 (owner: "the did-it-rain card is dumb ... at least have it off by default");
+     * Today-card settings still switch it on, and anyone who turned it off explicitly is
+     * unchanged. The web dropped the card outright.
+     */
+    val rainCheckEnabled: Boolean = false,
     /** A morning briefing notification at [briefingMinutes] after midnight. */
     val briefingEnabled: Boolean = false,
     val briefingMinutes: Int = 7 * 60,

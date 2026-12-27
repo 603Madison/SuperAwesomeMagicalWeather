@@ -1,0 +1,1 @@
+The storm card is now the headline card on the web Today page (it was buried in the side rail), matching where the phone puts it. The "Did it rain?" card is gone from the web and off by default on the phone - the Today-card settings can still switch it back on.

@@ -5,6 +5,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.11.6] - 2026-12-28
+
+### Changed
+- **Storm card, front and center on the web** (owner: "it should be front and center, not buried down at the bottom of the list"): the Today page now puts the storm cockpit at the head of the content column — exactly where the phone orders `TodayCard.STORM`, first under the alerts and glance row — instead of third in the side rail. Quiet days fall back to the totals card in the same prominent spot.
+- **"Did it rain?" retired by default**: the card is gone from the web entirely, and the phone's copy now starts hidden (the Today-card settings can still switch it back on for anyone who liked it; anyone who had it on deliberately keeps it).
+
 ## [2.11.5] - 2026-12-27
 
 ### Changed
