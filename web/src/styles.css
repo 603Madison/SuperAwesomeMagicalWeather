@@ -551,6 +551,28 @@ kbd {
 .hourly tbody tr:nth-child(even):hover { background: color-mix(in srgb, var(--on-background) 7%, transparent); }
 .hourly tbody tr:hover { background: color-mix(in srgb, var(--on-background) 5%, transparent); }
 .hourly tbody tr.new-day { border-top: 1px dashed var(--outline); }
+/* The horizontal hourly rail (2026-12-27 redesign): the phone's shape — one slim column per
+   hour, scrolling sideways — replaces the 36-row table as the primary view. Groups are day
+   sections; the tag spans the group's first line, cells sit beside each other below it. */
+.hourly-rail { display: flex; gap: 10px; overflow-x: auto; padding: 2px 2px 8px; scroll-snap-type: x proximity; }
+.hour-group { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; flex: 0 0 auto; padding: 0 6px; }
+.hour-group + .hour-group { border-left: 1px dashed var(--outline-variant); }
+.hour-daytag { width: 100%; letter-spacing: 0.02em; }
+.hour-cell { flex: 0 0 auto; width: 72px; display: flex; flex-direction: column; align-items: center; gap: 1px;
+  padding: 6px 3px 7px; border-radius: 10px; font-size: 12px; scroll-snap-align: start; font-variant-numeric: tabular-nums; }
+.hour-cell:hover { background: color-mix(in srgb, var(--on-background) 6%, transparent); }
+.hour-cell.now { background: color-mix(in srgb, var(--primary) 12%, transparent); }
+.hour-time { color: var(--on-surface-variant); font-weight: var(--w-medium); }
+.hour-temp { font-size: 15px; font-weight: var(--w-semibold); line-height: 1.15; }
+.hour-feels { font-size: 11px; line-height: 1; }
+.hour-precip { color: var(--on-surface-variant); white-space: nowrap; }
+.hour-precip.wet { color: var(--primary); font-weight: var(--w-semibold); }
+.hour-wind { display: inline-flex; align-items: center; gap: 3px; color: var(--on-surface-variant); }
+.hour-cell em, .hour-wind em { font-style: normal; }
+.hour-thunder { font-size: 11px; line-height: 1; }
+.hourly-details { margin-top: 6px; }
+.hourly-details summary { cursor: pointer; }
+.hourly-details .hourly-scroll { margin-top: 10px; }
 .wind-cell { display: inline-flex; align-items: center; gap: 5px; color: var(--on-surface-variant); }
 .wind-cell svg { flex: none; }
 /* The temperature sparkline strip above the table. */
