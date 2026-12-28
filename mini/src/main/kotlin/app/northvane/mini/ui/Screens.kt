@@ -188,7 +188,7 @@ fun MiniRoot(vm: MiniViewModel, openAlerts: Boolean, onExit: () -> Unit, hub: Ke
                             route == Route.HOME -> HomeScreen(state, fmt, ::go, vm::refresh, speaker)
                             route == Route.HOURLY -> HourlyScreen(state, fmt, vm::refresh)
                             route == Route.DAYS -> DaysScreen(state, fmt, ::go, vm::refresh)
-                            route.startsWith("day:") -> DayScreen(state.snapshot?.daily?.firstOrNull { it.date.toString() == route.substringAfter(':') }, fmt)
+                            route.startsWith("day:") -> DayScreen(state, state.snapshot?.daily?.firstOrNull { it.date.toString() == route.substringAfter(':') }, fmt)
                             route == Route.ALERTS -> AlertsScreen(state, fmt, ::go, vm::refresh)
                             route.startsWith("alert:") -> AlertScreen(state.snapshot?.alerts?.firstOrNull { it.id == route.substringAfter(':') }, fmt)
                             route == Route.RADAR -> RadarScreen(state, fmt)
@@ -349,6 +349,12 @@ private fun NowHeader(state: MiniState, snapshot: WeatherSnapshot?, fmt: Fmt) {
                 } else {
                     today?.shortForecast?.let { Text("Today: $it", style = MaterialTheme.typography.bodySmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }
+                // The calibrated risk verdicts (MiniRisks.kt), same models as the full apps:
+                // today's and tomorrow's worst calls in one terse line, only when there is one.
+                val risks = remember(snapshot) {
+                    riskSummaryLine(snapshot.daily.take(2).map { (it.name ?: "Today").lowercase() to dayRisks(snapshot, it) })
+                }
+                risks?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = soft, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                 Text(if (state.loading) "Updating…" else "Updated ${fmt.time(snapshot.fetchedAt)}", style = MaterialTheme.typography.labelMedium, color = soft)
             }
         }
@@ -423,7 +429,7 @@ private fun DaysScreen(state: MiniState, fmt: Fmt, go: (String) -> Unit, refresh
 }
 
 @Composable
-private fun DayScreen(day: DailyForecast?, fmt: Fmt) {
+private fun DayScreen(state: MiniState, day: DailyForecast?, fmt: Fmt) {
     ScreenKeysEffect(ScreenKeys(center = "▲▼ Scroll"))
     if (day == null) return Hint("This day is no longer in the forecast.")
     val f = fmt.units
@@ -448,6 +454,13 @@ private fun DayScreen(day: DailyForecast?, fmt: Fmt) {
             if (day.humidityMin != null && day.humidityMax != null) add("Humidity ${f.percent(day.humidityMin)}–${f.percent(day.humidityMax)}")
         }
         facts.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+        // The day's risk verdicts (core models, main-app wording) under the plain numbers.
+        val riskLines = state.snapshot?.let { riskLines(dayRisks(it, day), f) }.orEmpty()
+        if (riskLines.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Text("Risks", style = MaterialTheme.typography.titleSmall)
+            riskLines.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
         Spacer(Modifier.height(6.dp))
         day.dayDetail?.let { Text("Day: $it", style = MaterialTheme.typography.bodyMedium) }
         day.nightDetail?.let { Text("Night: $it", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp)) }

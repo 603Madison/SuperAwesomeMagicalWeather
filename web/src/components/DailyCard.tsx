@@ -73,7 +73,7 @@ export function DailyCard({ daily, hourly, alerts, history, rivers, heating, f, 
           <div key={d.date} className="daily-row">
             <button
               type="button"
-              className="daily-head"
+              className={"daily-head" + (width < 17 ? " narrow-range" : "")}
               aria-expanded={isOpen}
               onClick={() => setOpen(isOpen ? null : d.date)}
             >

@@ -1,0 +1,1 @@
+The web storm curve gained unit labels and hover details, and the mini app now shows risk verdicts. The watch app is unchanged.

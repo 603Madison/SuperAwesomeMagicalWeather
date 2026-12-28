@@ -1,0 +1,1 @@
+The mini app now shows the calibrated risk verdicts (outage, flood, black ice, closures, driving) on its home and day screens. The web storm curve gained unit labels and per-hour hover details; a wide-screen bug where calm-range days lost their temperatures is fixed.

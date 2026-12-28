@@ -608,6 +608,11 @@ kbd {
   .daily-bar-lo, .daily-bar-hi { display: inline; }
   .daily-low, .daily-high { display: none; }
   .daily-head { grid-template-columns: 64px 30px 34px minmax(0, 1fr); padding-right: 8px; }
+  /* A day whose range is too narrow to hold the in-bar numbers (warm rainy days sit near-flat)
+     must still show its temperatures — the numbers would otherwise vanish entirely. Restore the
+     outer columns for just that row. (Owner: "why is tomorrow missing temperatures?" 2026-12-28.) */
+  .daily-head.narrow-range { grid-template-columns: 64px 30px 34px 34px minmax(0, 1fr) 34px; }
+  .daily-head.narrow-range .daily-low, .daily-head.narrow-range .daily-high { display: block; }
 }
 .daily-details { display: flex; flex-direction: column; gap: 10px; padding: 4px 0 12px; }
 .daily-halves { display: flex; flex-direction: column; gap: 8px; }
@@ -1408,3 +1413,10 @@ kbd {
 .s2v-mwhy { font-size: 11.5px; line-height: 1.45; }
 .s2v-recap .s2v-title { opacity: 0.92; }
 .s2v-oneline { margin: 14px 0 0; font-size: 13px; color: var(--on-surface-variant); line-height: 1.6; }
+
+/* Storm curve units + hover columns (2026-12-28) */
+.s2v-plot { position: relative; }
+.s2v-hit:hover { fill: color-mix(in srgb, var(--on-surface) 8%, transparent); }
+.s2v-ax { position: absolute; top: 2px; font-size: 10.5px; font-variant-numeric: tabular-nums; pointer-events: none; }
+.s2v-ax-rain { left: 0; color: var(--on-surface-variant); }
+.s2v-ax-gust { right: 0; color: #F97316; }

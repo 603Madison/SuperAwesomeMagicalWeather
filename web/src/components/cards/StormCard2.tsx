@@ -358,6 +358,12 @@ function StormCurve({ hours, span, nowWall, today, f, actual = false }: {
   const maxRain = Math.max(...hours.map(rainOf), 0);
   const maxIce = Math.max(...hours.map((h) => h.iceMm ?? 0), 0);
   const maxGust = Math.max(...hours.map((h) => h.windGustKph ?? 0), 40);
+  // Owner 2026-12-28: the curve needed units and detail on hover. The legend names the units
+  // ("rain in/h", "gusts mph"), the chart's top corners print the tallest bar's and the line's
+  // peak values, and each hour carries a full-height hover column with that hour's exact
+  // numbers — the app's existing tooltip idiom (the hourly rail), no click required.
+  const pu = f.precipitation(25.4).includes("in") ? "in" : "mm";
+  const wu = f.windUnit();
   const bw = 100 / n;
   const barH = (v: number, max: number) => (v <= 0 || max <= 0 ? 0 : Math.min((v / max) * 88, 88));
   const cx = (i: number) => bw * i + bw / 2;
@@ -369,34 +375,51 @@ function StormCurve({ hours, span, nowWall, today, f, actual = false }: {
   const flagX = (wall: string) => ((wallMs(wall) - first) / (last - first)) * 100;
   const beginX = span ? flagX(span.fromWall) : null;
   const endX = span ? flagX(span.toWall) : null;
+  const hourTip = (h: HourPeriod) => {
+    const parts = [`${dayName(h.start.slice(0, 10), today)} ${hourLabel(h.start)}`];
+    if ((h.snowCm ?? 0) > 0) parts.push(`snow ${f.snow(h.snowCm ?? 0)}`);
+    if (rainOf(h) > 0) parts.push(`rain ${f.precipitation(rainOf(h))}`);
+    if ((h.iceMm ?? 0) > 0) parts.push(`ice ${f.precipitation(h.iceMm ?? 0)}`);
+    if (parts.length === 1) parts.push(actual ? "dry, as measured" : "dry");
+    if (h.windGustKph != null) parts.push(`gusts ${f.windSpeed(h.windGustKph)}`);
+    else if (h.windSpeedKph != null) parts.push(`wind ${f.windSpeed(h.windSpeedKph)}`);
+    return parts.join(" · ");
+  };
   return (
     <div className="s2v-chart">
       <div className="s2v-legend muted">
-        {maxSnow > 0 && <span><i style={{ background: STORM_ICON_COLORS.snow }} />snow</span>}
-        {maxRain > 0 && <span><i style={{ background: STORM_ICON_COLORS.rain }} />{actual ? "rain, actual" : "rain per hour"}</span>}
-        {maxIce > 0 && <span><i style={{ background: STORM_ICON_COLORS.ice }} />ice</span>}
-        <span><i className="s2v-linekey" />gusts</span>
+        {maxSnow > 0 && <span><i style={{ background: STORM_ICON_COLORS.snow }} />snow ({pu})</span>}
+        {maxRain > 0 && <span><i style={{ background: STORM_ICON_COLORS.rain }} />{actual ? "rain, actual" : "rain"} ({pu}/h)</span>}
+        {maxIce > 0 && <span><i style={{ background: STORM_ICON_COLORS.ice }} />ice ({pu})</span>}
+        <span><i className="s2v-linekey" />gusts ({wu})</span>
       </div>
-      <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="s2v-svg" role="img"
-        aria-label={`Hourly storm ${actual ? "observations" : "forecast"} for ${n} hours, gusts to ${f.windSpeed(maxGust)}`}>
-        {hours.map((h, i) => {
-          const x = (bw * i + Math.min(2, bw * 0.18)).toFixed(2);
-          const w = (bw - Math.min(4, bw * 0.36)).toFixed(2);
-          const hs = barH(h.snowCm ?? 0, maxSnow);
-          const hr = barH(rainOf(h), maxRain);
-          const hi = barH(h.iceMm ?? 0, maxIce);
-          let y = 96 - hs - hr - hi;
-          const segs: ReactNode[] = [];
-          if (hs > 0) { segs.push(<rect key="s" x={x} y={y.toFixed(1)} width={w} height={hs.toFixed(1)} fill={STORM_ICON_COLORS.snow} />); y += hs; }
-          if (hr > 0) { segs.push(<rect key="r" x={x} y={y.toFixed(1)} width={w} height={hr.toFixed(1)} fill={STORM_ICON_COLORS.rain} />); y += hr; }
-          if (hi > 0) segs.push(<rect key="i" x={x} y={y.toFixed(1)} width={w} height={hi.toFixed(1)} fill={STORM_ICON_COLORS.ice} />);
-          return <g key={h.start}>{segs}</g>;
-        })}
-        <path d={line} fill="none" stroke="#F97316" strokeWidth="1.6" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
-        {beginX != null && beginX >= 0 && beginX <= 100 && <line x1={beginX} y1="0" x2={beginX} y2="96" stroke="var(--outline)" strokeDasharray="2 3" strokeWidth="0.5" />}
-        {endX != null && endX >= 0 && endX <= 100 && <line x1={endX} y1="0" x2={endX} y2="96" stroke="var(--outline)" strokeDasharray="2 3" strokeWidth="0.5" />}
-        <line x1={nowPct} y1="0" x2={nowPct} y2="96" stroke="var(--on-surface)" strokeWidth="0.6" opacity="0.55" />
-      </svg>
+      <div className="s2v-plot">
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="s2v-svg" role="img"
+          aria-label={`Hourly storm ${actual ? "observations" : "forecast"} for ${n} hours. Peak hour ${f.precipitation(maxRain)} of rain; gusts to ${f.windSpeed(maxGust)}.`}>
+          {hours.map((h, i) => {
+            const x = (bw * i + Math.min(2, bw * 0.18)).toFixed(2);
+            const w = (bw - Math.min(4, bw * 0.36)).toFixed(2);
+            const hs = barH(h.snowCm ?? 0, maxSnow);
+            const hr = barH(rainOf(h), maxRain);
+            const hi = barH(h.iceMm ?? 0, maxIce);
+            let y = 96 - hs - hr - hi;
+            const segs: ReactNode[] = [];
+            if (hs > 0) { segs.push(<rect key="s" x={x} y={y.toFixed(1)} width={w} height={hs.toFixed(1)} fill={STORM_ICON_COLORS.snow} />); y += hs; }
+            if (hr > 0) { segs.push(<rect key="r" x={x} y={y.toFixed(1)} width={w} height={hr.toFixed(1)} fill={STORM_ICON_COLORS.rain} />); y += hr; }
+            if (hi > 0) segs.push(<rect key="i" x={x} y={y.toFixed(1)} width={w} height={hi.toFixed(1)} fill={STORM_ICON_COLORS.ice} />);
+            // Full-height hover target for the hour, under the marks but above nothing: drawn
+            // first per group so bars stay visible; the :hover wash lights the column.
+            segs.unshift(<rect key="hit" className="s2v-hit" x={(bw * i).toFixed(2)} y="0" width={bw.toFixed(2)} height="96" fill="transparent"><title>{hourTip(h)}</title></rect>);
+            return <g key={h.start}>{segs}</g>;
+          })}
+          <path d={line} fill="none" stroke="#F97316" strokeWidth="1.6" vectorEffect="non-scaling-stroke" strokeLinejoin="round" pointerEvents="none" />
+          {beginX != null && beginX >= 0 && beginX <= 100 && <line x1={beginX} y1="0" x2={beginX} y2="96" stroke="var(--outline)" strokeDasharray="2 3" strokeWidth="0.5" pointerEvents="none" />}
+          {endX != null && endX >= 0 && endX <= 100 && <line x1={endX} y1="0" x2={endX} y2="96" stroke="var(--outline)" strokeDasharray="2 3" strokeWidth="0.5" pointerEvents="none" />}
+          <line x1={nowPct} y1="0" x2={nowPct} y2="96" stroke="var(--on-surface)" strokeWidth="0.6" opacity="0.55" pointerEvents="none" />
+        </svg>
+        {maxRain > 0 && <span className="s2v-ax s2v-ax-rain">{amountNoUnit(f, maxRain)}{pu === "in" ? "″" : ""}/h</span>}
+        <span className="s2v-ax s2v-ax-gust">{f.windNumber(maxGust)} {wu}</span>
+      </div>
       <div className="s2v-times">
         {hours.map((h, i) => {
           const date = h.start.slice(0, 10);

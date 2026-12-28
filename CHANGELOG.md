@@ -5,6 +5,17 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.11.9] - 2026-12-28
+
+### Added
+- **The storm tracker v3 came to the phone**: the intensity strip is now a drawn curve — stacked rain/snow/ice bars with the gust line riding over them, a now marker, and unit hints in the corners — and **tapping the chart picks an hour** and captions its exact numbers (the phone's answer to the web's hover). The window line counts down ("Tomorrow 8 AM → Tue 6 AM · in 11 h") and the risk chips carry their 0–100 scores like the web meters. All models unchanged — same core code as web.
+- **The mini app shows the risk verdicts** (mini feature assessment, 2026-12-28): a terse "Risks: tomorrow power high, tomorrow flood high" line under the storm totals on the home screen, and a full **Risks** section on every day's detail screen — power outage, flood, black ice, school & work, stores & deliveries, morning drive — using the exact thresholds and `StormV2Text` wording of the full apps. The data was already inside mini's downloaded snapshot (`Outlooks.annotate` runs in core), so this costs zero extra bytes and the verdicts can never drift between apps.
+
+### Changed
+- **The web storm curve names its units** (owner: "put units on the chart, or at least let me hover"): the legend now reads "rain (in/h) · gusts (mph)", the plot corners print each series' peak, and every hour carries a full-height hover column with that hour's exact snow/rain/ice/gust numbers.
+### Fixed
+- **7-day temperatures could vanish on wide screens** (owner: "why is tomorrow missing temperatures?"): at ≥1440px the day rows hide their outer temperature columns and draw the numbers inside the range bar — but a day with a flat temperature range (a warm, wet storm day that never cools off) gets a bar too narrow to hold them, and the numbers disappeared entirely. Rows with a bar under the label threshold now restore the outer temperatures for just that row.
+
 ## [2.11.8] - 2026-12-28
 
 ### Added
