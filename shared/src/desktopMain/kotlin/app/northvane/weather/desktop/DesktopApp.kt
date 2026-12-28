@@ -206,7 +206,8 @@ object DesktopApp {
             val todayDate = LocalDate.now(zone)
             for (location in container.locations.locations.first().filter { it.alertsWanted(todayDate) }.take(5)) {
                 val snapshot = container.weatherCache.read(location.id) ?: continue
-                Background.tonight(location, snapshot, settings, desktop24Hour(), now)?.let(DesktopNotifications::show)
+                Background.tonight(location, snapshot, settings, desktop24Hour(), now, container.climate.cached(location.point))
+                    ?.let(DesktopNotifications::show)
             }
             state = state.copy(tonight = today)
         }

@@ -129,7 +129,11 @@ object Background {
     }
 
     /** The evening heads-up for one place, or null when there's nothing worth saying. */
-    fun tonight(location: SavedLocation, snapshot: WeatherSnapshot, settings: AppSettings, is24: Boolean, now: Instant): AppNotification? {
+    fun tonight(
+        location: SavedLocation, snapshot: WeatherSnapshot, settings: AppSettings, is24: Boolean, now: Instant,
+        /** The place's cached frost dates (ClimateStore.cached), for the growing-season frost rule. */
+        frostClimate: app.northvane.core.garden.FrostClimate? = null,
+    ): AppNotification? {
         val zone = runCatching { ZoneId.of(snapshot.timeZoneId) }.getOrDefault(ZoneId.systemDefault())
         val time = TimeFormat(zone, is24)
         val lines = TonightDigest.write(
@@ -141,6 +145,7 @@ object Background {
                 ice = settings.morningIceEnabled,
                 aurora = settings.auroraEnabled,
                 longitude = location.longitude,
+                frostClimate = frostClimate,
             ),
         )
         if (lines.isEmpty()) return null

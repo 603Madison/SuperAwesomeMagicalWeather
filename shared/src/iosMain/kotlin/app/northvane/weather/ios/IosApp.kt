@@ -266,7 +266,8 @@ object IosApp {
             val id = "tonight-${location.id}"
             val snapshot = if (settings.tonightEnabled) container.weatherCache.read(location.id) else null
             val at = next(settings.tonightMinutes)
-            val n = snapshot?.let { Background.tonight(location, it, settings, is24Hour(), at) }
+            val climate = if (snapshot != null) container.climate.cached(location.point) else null
+            val n = snapshot?.let { Background.tonight(location, it, settings, is24Hour(), at, climate) }
             if (n != null) IosNotifications.schedule(n, at.epochSecond, now.epochSecond) else IosNotifications.cancel(id)
         }
     }
