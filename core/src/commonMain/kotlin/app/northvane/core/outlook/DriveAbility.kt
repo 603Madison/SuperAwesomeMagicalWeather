@@ -78,6 +78,25 @@ object DriveAbility {
         return DriveReport(day, strip, windows(day, strip, zone))
     }
 
+    /**
+     * The report the apps show for [day]: the strip holds only [day]'s own hours, but the
+     * standing-snow ledger starts at 18:00 the evening before (the same pile start as
+     * [Closures]), so 20 cm falling 6–11 PM still covers the morning commute's roads. Before
+     * 2026-12-28 the callers passed only the day's hours and the ledger started at midnight:
+     * an evening dump followed by a dry, cold night read "Roads looking fine" while the closure
+     * rows on the same card read SHUT. [hours] may be the whole forecast; null when [day] has
+     * no hours.
+     */
+    fun forDay(day: LocalDate, hours: List<HourlyForecast>, zone: ZoneId): DriveReport? {
+        val ledgerStart = day.minusDays(1).atTime(18, 0).atZone(zone).toInstant()
+        val dayStart = day.atTime(0, 0).atZone(zone).toInstant()
+        val dayEnd = day.plusDays(1).atTime(0, 0).atZone(zone).toInstant()
+        val span = hours.filter { !it.time.isBefore(ledgerStart) && it.time.isBefore(dayEnd) }.sortedBy { it.time }
+        val strip = hourly(span).filter { !it.time.isBefore(dayStart) }
+        if (strip.isEmpty()) return null
+        return DriveReport(day, strip, windows(day, strip, zone))
+    }
+
     private fun window(name: DriveWindow.Name, from: LocalDateTime, to: LocalDateTime, zone: ZoneId, strip: List<DriveHour>): DriveWindow? {
         val start = from.atZone(zone).toInstant()
         val end = to.atZone(zone).toInstant()

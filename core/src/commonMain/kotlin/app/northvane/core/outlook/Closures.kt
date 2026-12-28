@@ -20,7 +20,11 @@ import kotlin.math.roundToInt
  * ice, and how cold the commute is. Wind is not an input: buses run in wind, not under it
  * (owner, 2026-12-28). The web port (web/src/lib/closures.ts)
  * must match this file case for case: golden vectors in docs/models/storm-v2-vectors.json are
- * asserted by BOTH suites (ClosuresTest here, web/test/storm-v2.test.mjs there).
+ * asserted by BOTH suites (StormV2VectorsTest here, web/test/storm-v2.test.mjs there);
+ * ClosuresTest covers the scenarios behind the rules.
+ *
+ * Every fact is read inside ONE morning's window — 18:00 the evening before through the end of
+ * the commute (8:30) — so another day's snow, even in the same hour list, never moves it.
  */
 
 /** Which doors we are predicting. */
@@ -29,8 +33,11 @@ enum class ClosureTier { SCHOOL, STORES }
 /** Result bands; the same ladder reads differently per tier (the UI labels it). */
 enum class ClosureBand { NONE, POSSIBLE, LIKELY, SHUT }
 
-/** One input that moved a closure score; [value] is metric (cm, mm, °C, km/h). */
-data class ClosureFactor(val kind: Kind, val value: Double? = null) {
+/**
+ * One input that moved a closure score; [value] is metric (cm, mm, °C, km/h). [likelihood] is
+ * set on BLACK_ICE only, so the why-line can say "likely" or "possible" truthfully.
+ */
+data class ClosureFactor(val kind: Kind, val value: Double? = null, val likelihood: Likelihood? = null) {
     enum class Kind {
         SNOW_BY_COMMUTE,
         SNOW_IN_COMMUTE,
@@ -81,11 +88,11 @@ object Closures {
             // ice no longer nudges the card above its show-nothing floor.
             Likelihood.LIKELY -> {
                 score = maxOf(score, 45.0)
-                factors += ClosureFactor(ClosureFactor.Kind.BLACK_ICE)
+                factors += ClosureFactor(ClosureFactor.Kind.BLACK_ICE, likelihood = Likelihood.LIKELY)
             }
             Likelihood.POSSIBLE -> {
                 score += 12.0
-                factors += ClosureFactor(ClosureFactor.Kind.BLACK_ICE)
+                factors += ClosureFactor(ClosureFactor.Kind.BLACK_ICE, likelihood = Likelihood.POSSIBLE)
             }
             null -> Unit
         }
@@ -137,7 +144,7 @@ object Closures {
             factors += ClosureFactor(ClosureFactor.Kind.ICE, facts.iceMm)
         } else if (morning?.blackIce != null && depth >= 5) {
             score += 15.0
-            factors += ClosureFactor(ClosureFactor.Kind.BLACK_ICE)
+            factors += ClosureFactor(ClosureFactor.Kind.BLACK_ICE, likelihood = morning.blackIce)
         }
         // Back-to-back storm days: lots and doorways never get fully cleared between them.
         val neighborHeavy = adjacent.any { (it.snowMm ?: 0.0) >= 50.0 || (it.iceMm ?: 0.0) >= 2.0 }
@@ -211,6 +218,11 @@ object Closures {
                 var lastSnowy: Instant? = null
                 for (h in hours) {
                     val t = h.time
+                    // 2026-12-28 review: the peak and the last snowy hour were read over every
+                    // hour given, so a separate snow three days later cancelled this morning's
+                    // EARLY_END (26 → 37) and OVERNIGHT_PEAK only fired for the week's heaviest
+                    // hour. Only this morning's window counts now.
+                    val inMorning = !t.isBefore(pileStart) && !t.isAfter(windowEnd)
                     // snowMm is depth in millimetres across the model (MorningIceEstimator
                     // turns it to liquid by /10); closure talk is depth, so mm → cm.
                     val snowCm = (h.snowMm ?: 0.0) / 10.0
@@ -219,8 +231,8 @@ object Closures {
                         inWindow += snowCm
                         h.temperatureC?.let { coldest = if (coldest == null || it < coldest!!) it else coldest }
                     }
-                    if (!t.isBefore(pileStart) && !t.isAfter(windowEnd)) ice += h.iceMm ?: 0.0
-                    if (snowCm > 0) {
+                    if (inMorning) ice += h.iceMm ?: 0.0
+                    if (inMorning && snowCm > 0) {
                         if (snowCm > peakCm) {
                             peakCm = snowCm
                             peakAt = t

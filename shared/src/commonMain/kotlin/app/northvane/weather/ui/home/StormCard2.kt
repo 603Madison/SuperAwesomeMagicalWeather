@@ -580,10 +580,10 @@ private fun StormRiskChips(v: StormV2View, open: String?, onToggle: (String) -> 
             add(RiskChipUi("flood", "Flood risk", StormV2Text.floodLevel(it.level), outageColor(it.level), it.factors.map { x -> describeFlood(x, f) }, it.score))
         }
         v.school?.let {
-            add(RiskChipUi("school", StormV2Text.CLOSURE_SCHOOL_TITLE, StormV2Text.schoolBand(it.band), closureColor(it.band), it.factors.map { x -> StormV2Text.closureFactor(x.kind) }, it.score))
+            add(RiskChipUi("school", StormV2Text.CLOSURE_SCHOOL_TITLE, StormV2Text.schoolBand(it.band), closureColor(it.band), it.factors.map { x -> StormV2Text.closureFactor(x) }, it.score))
         }
         v.stores?.let {
-            add(RiskChipUi("stores", StormV2Text.CLOSURE_STORES_TITLE, StormV2Text.storesBand(it.band), closureColor(it.band), it.factors.map { x -> StormV2Text.closureFactor(x.kind) }, it.score))
+            add(RiskChipUi("stores", StormV2Text.CLOSURE_STORES_TITLE, StormV2Text.storesBand(it.band), closureColor(it.band), it.factors.map { x -> StormV2Text.closureFactor(x) }, it.score))
         }
         worstDrive?.let {
             add(

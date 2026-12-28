@@ -139,7 +139,12 @@ object OutageEstimator {
         // High Wind Warning, Blizzard, Ice Storm, Tropical/Hurricane, Extreme Wind). An
         // Advisory or a Watch is exactly the "be aware" product this grid shrugs off.
         val physical = setOf(Kind.ICE, Kind.WET_SNOW, Kind.SNOW, Kind.THUNDER, Kind.HEAT)
-        val hasPhysical = factors.any { it.first.kind in physical }
+        // 2026-12-28 review: any physical factor used to count, so a 20% thunder chance (score
+        // 5), a hot day (8–15) or two inches of dry snow (2.5) unlocked both gates — the
+        // Portsmouth nor'easter went 69 → 85 VERY_HIGH with thunderChance = 20. A carrier now
+        // has to matter on its own: ELEVATED by itself to unlock HIGH, HIGH by itself for red.
+        fun physicalAtLeast(min: Double) = factors.any { it.first.kind in physical && it.second >= min }
+        val hasPhysical = physicalAtLeast(PHYSICAL_HIGH_MIN)
         val warningWind = factors.any { it.first.kind == Kind.ALERT && it.second >= 60.0 }
         if (leaves < 0.2 && !hasPhysical && !warningWind && (day.gustMaxKph ?: 0.0) < 88.0 && total >= 45) total = 44
         // 2026-12-27 (owner, the second call: Portsmouth at 56 mph with no ice or snow flung
@@ -151,7 +156,7 @@ object OutageEstimator {
         // this replaces the 2026-12-23 wind-only ceiling, which a saturated-ground term or a
         // watch quietly unlocked.
         val majorAlert = factors.any { it.first.kind == Kind.ALERT && it.second >= 70.0 }
-        if (!hasPhysical && !majorAlert && total >= 70) total = 69
+        if (!physicalAtLeast(PHYSICAL_RED_MIN) && !majorAlert && total >= 70) total = 69
         val level = when {
             total >= 70 -> OutageLevel.VERY_HIGH
             total >= 45 -> OutageLevel.HIGH
@@ -161,6 +166,12 @@ object OutageEstimator {
         val ordered = factors.sortedByDescending { it.second }.map { it.first }.distinctBy { it.kind to it.detail }
         return OutageRisk(level, total, ordered, leafCover = leaves)
     }
+
+    /** A physical wire-carrier's own score needed to unlock HIGH through the bare season (ELEVATED on its own). */
+    internal const val PHYSICAL_HIGH_MIN = 20.0
+
+    /** A physical wire-carrier's own score needed to unlock VERY_HIGH (HIGH on its own: 0.25 in of ice, about 9 in of wet snow). */
+    internal const val PHYSICAL_RED_MIN = 45.0
 
     /** Calendar fallback for the fraction of full leaf-out (southern New England), when no location is known. */
     fun foliage(date: LocalDate): Double {

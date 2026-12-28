@@ -16,8 +16,8 @@ import kotlin.math.roundToInt
  * It reads the same three signals a flood manager does, in order of authority:
  *
  * 1. **NWS flood products covering the day**. An issued Flash Flood Warning means water is
- *    already doing damage; nothing we compute outranks that. Event-name floors mirror the
- *    OutageEstimator's ALERT_FLOORS idiom: first match in an ordered table wins.
+ *    already doing damage; nothing we compute outranks that. Event-name floors: the
+ *    longest matching product name wins (see [FloodRiskModel.ALERT_FLOORS]).
  * 2. **The rain itself**: daily total, plus the heaviest single hour (a 30 mm/h burst floods
  *    sewers that 30 mm spread over a day would not).
  * 3. **How full the ground already is**: seven days of observed precipitation, from the same
@@ -62,22 +62,41 @@ data class FloodRisk(
 
 object FloodRiskModel {
 
-    /** Ordered like ALERT_FLOORS: first event-name containment wins. */
-    private val ALERT_FLOORS = linkedMapOf(
+    /**
+     * Floors by NWS event name. Matched LONGEST NAME FIRST (2026-12-28 review): the old
+     * first-match `contains` over an ordered table put "Flood Warning"/"Flood Watch" ahead of
+     * the coastal entries, so a Coastal Flood Warning floored at 85 instead of 70 and a Coastal
+     * Flood Watch/Advisory at 40 instead of 35. Longest-first keeps legacy variants ("Areal
+     * Flood Warning") on their family's floor while every real product hits its own row.
+     * "Coastal Flood Message" was dropped: it is not an NWS product.
+     */
+    internal val ALERT_FLOORS: Map<String, Double> = mapOf(
         "Flash Flood Warning" to 90.0,
-        "Flood Warning" to 85.0, // covers River Flood / Urban & Small City / Areal variants
-        "Coastal Flood Message" to 80.0,
-        "Tsunami" to 95.0,
+        "Flood Warning" to 85.0, // also legacy River Flood / Urban & Small Stream / Areal variants
+        "Tsunami Warning" to 95.0,
         // 2026-12-25 recalibration (owner: "too sensitive again" — a Flood Watch plus ~3 in
         // read "Very high" with nothing actually over banks): Watches promise POSSIBILITY, so
         // they floor like an Advisory does — ELEVATED alone — and the rain itself, capped below
         // the warning rung, carries a wet Watch day up to HIGH.
+        "Flash Flood Watch" to 40.0,
         "Flood Watch" to 40.0,
+        "Tsunami Watch" to 40.0,
+        "Tsunami Advisory" to 40.0,
         "Coastal Flood Warning" to 70.0,
+        "Lakeshore Flood Warning" to 70.0,
         "Coastal Flood Watch" to 35.0,
+        "Lakeshore Flood Watch" to 35.0,
+        "Coastal Flood Advisory" to 35.0,
+        "Lakeshore Flood Advisory" to 35.0,
         "Flood Advisory" to 40.0,
         "Hydrologic Outlook" to 25.0,
     )
+
+    private val FLOORS_LONGEST_FIRST = ALERT_FLOORS.entries.sortedByDescending { it.key.length }
+
+    /** The floor for an NWS [event] name, or null when it is not a flood-series product. */
+    internal fun floorFor(event: String): Double? =
+        FLOORS_LONGEST_FIRST.firstOrNull { event.contains(it.key, ignoreCase = true) }?.value
 
     /** [riverChange6hM]: 6-hour stage change of the nearest gauge within ~15 km, if any. */
     fun estimate(
@@ -98,9 +117,9 @@ object FloodRiskModel {
             val start = alert.onset ?: alert.effective ?: alert.sent ?: continue
             val end = alert.ends ?: alert.expires ?: continue
             if (!end.isAfter(from) || !start.isBefore(to)) continue
-            val hit = ALERT_FLOORS.entries.firstOrNull { alert.event.contains(it.key, ignoreCase = true) } ?: continue
-            if (hit.value > alertFloor) {
-                alertFloor = hit.value
+            val floor = floorFor(alert.event) ?: continue
+            if (floor > alertFloor) {
+                alertFloor = floor
                 alertEvent = alert.event
             }
         }

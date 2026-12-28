@@ -1,6 +1,6 @@
 {
-    "modelVersion": "7",
-    "comment": "Golden inputs/outputs for closures + drive-ability + flood risk + outage risk (issue #26, the flood chip, and the 2026-12-25 + 2026-12-27 recalibrations + the 2026-12-28 wind-out-of-closures rule). core StormV2VectorsTest and web/test/storm-v2.test.mjs both assert against this file; regenerate deliberately with -Psamw.genVectors=true.",
+    "modelVersion": "8",
+    "comment": "Golden inputs/outputs for closures + drive-ability + flood risk + outage risk (issue #26, the flood chip, and the 2026-12-25 + 2026-12-27 recalibrations + the 2026-12-28 wind-out-of-closures rule + the 2026-12-28 review fixes: one morning's window for closures, the evening-seeded drive day, the outage carrier minimums, longest-name flood products). core StormV2VectorsTest and web/test/storm-v2.test.mjs both assert against this file; regenerate deliberately with -Psamw.genVectors=true.",
     "closures": [
         {
             "name": "quiet dry day",
@@ -65,6 +65,22 @@
                     "factors": []
                 },
                 "drive": {
+                    "levels": [
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0
+                    ],
+                    "windows": [
+                        {
+                            "name": "EVENING",
+                            "level": 0
+                        }
+                    ]
+                },
+                "driveDay": {
                     "levels": [
                         0,
                         0,
@@ -152,6 +168,17 @@
                             "level": 3
                         }
                     ]
+                },
+                "driveDay": {
+                    "levels": [
+                        3
+                    ],
+                    "windows": [
+                        {
+                            "name": "MORNING",
+                            "level": 3
+                        }
+                    ]
                 }
             }
         },
@@ -227,6 +254,13 @@
                         4
                     ],
                     "windows": []
+                },
+                "driveDay": {
+                    "levels": [
+                        4,
+                        4
+                    ],
+                    "windows": []
                 }
             }
         },
@@ -273,6 +307,12 @@
                 "drive": {
                     "levels": [
                         1,
+                        0
+                    ],
+                    "windows": []
+                },
+                "driveDay": {
+                    "levels": [
                         0
                     ],
                     "windows": []
@@ -339,6 +379,17 @@
                             "level": 2
                         }
                     ]
+                },
+                "driveDay": {
+                    "levels": [
+                        2
+                    ],
+                    "windows": [
+                        {
+                            "name": "MORNING",
+                            "level": 2
+                        }
+                    ]
                 }
             }
         },
@@ -385,6 +436,12 @@
                 "drive": {
                     "levels": [
                         4,
+                        3
+                    ],
+                    "windows": []
+                },
+                "driveDay": {
+                    "levels": [
                         3
                     ],
                     "windows": []
@@ -448,6 +505,17 @@
                             "level": 4
                         }
                     ]
+                },
+                "driveDay": {
+                    "levels": [
+                        4
+                    ],
+                    "windows": [
+                        {
+                            "name": "MORNING",
+                            "level": 4
+                        }
+                    ]
                 }
             }
         },
@@ -497,6 +565,12 @@
                 "drive": {
                     "levels": [
                         3,
+                        4
+                    ],
+                    "windows": []
+                },
+                "driveDay": {
+                    "levels": [
                         4
                     ],
                     "windows": []
@@ -550,6 +624,10 @@
                         2
                     ],
                     "windows": []
+                },
+                "driveDay": {
+                    "levels": [],
+                    "windows": []
                 }
             }
         },
@@ -596,6 +674,18 @@
                     "factors": []
                 },
                 "drive": {
+                    "levels": [
+                        4,
+                        3
+                    ],
+                    "windows": [
+                        {
+                            "name": "MORNING",
+                            "level": 3
+                        }
+                    ]
+                },
+                "driveDay": {
                     "levels": [
                         4,
                         3
@@ -670,6 +760,17 @@
                             "level": 3
                         }
                     ]
+                },
+                "driveDay": {
+                    "levels": [
+                        3
+                    ],
+                    "windows": [
+                        {
+                            "name": "MORNING",
+                            "level": 3
+                        }
+                    ]
                 }
             }
         },
@@ -736,6 +837,209 @@
                             "level": 3
                         }
                     ]
+                },
+                "driveDay": {
+                    "levels": [
+                        3
+                    ],
+                    "windows": [
+                        {
+                            "name": "MORNING",
+                            "level": 3
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "name": "evening dump then a dry cold commute",
+            "input": {
+                "dayDate": "2026-12-09",
+                "pop": 90,
+                "hours": [
+                    {
+                        "t": "2026-12-08T23:00:00Z",
+                        "tempC": -8.0,
+                        "snowCm": 4.0,
+                        "windKph": null,
+                        "gustKph": null
+                    },
+                    {
+                        "t": "2026-12-09T00:00:00Z",
+                        "tempC": -8.0,
+                        "snowCm": 4.0,
+                        "windKph": null,
+                        "gustKph": null
+                    },
+                    {
+                        "t": "2026-12-09T01:00:00Z",
+                        "tempC": -8.0,
+                        "snowCm": 4.0,
+                        "windKph": null,
+                        "gustKph": null
+                    },
+                    {
+                        "t": "2026-12-09T02:00:00Z",
+                        "tempC": -8.0,
+                        "snowCm": 4.0,
+                        "windKph": null,
+                        "gustKph": null
+                    },
+                    {
+                        "t": "2026-12-09T03:00:00Z",
+                        "tempC": -8.0,
+                        "snowCm": 4.0,
+                        "windKph": null,
+                        "gustKph": null
+                    },
+                    {
+                        "t": "2026-12-09T06:00:00Z",
+                        "tempC": -8.0,
+                        "windKph": null,
+                        "gustKph": null
+                    },
+                    {
+                        "t": "2026-12-09T12:00:00Z",
+                        "tempC": -8.0,
+                        "windKph": null,
+                        "gustKph": null
+                    },
+                    {
+                        "t": "2026-12-09T13:00:00Z",
+                        "tempC": -8.0,
+                        "windKph": null,
+                        "gustKph": null
+                    }
+                ],
+                "blackIce": null,
+                "frost": null,
+                "adjacentSnowCm": [],
+                "outage": null,
+                "outageKinds": []
+            },
+            "expect": {
+                "school": {
+                    "score": 85,
+                    "band": "SHUT",
+                    "factors": [
+                        "SNOW_BY_COMMUTE"
+                    ]
+                },
+                "stores": {
+                    "score": 55,
+                    "band": "LIKELY",
+                    "factors": [
+                        "STORES_SNOW"
+                    ]
+                },
+                "drive": {
+                    "levels": [
+                        3,
+                        3,
+                        3,
+                        3,
+                        4,
+                        1,
+                        1,
+                        1
+                    ],
+                    "windows": [
+                        {
+                            "name": "MORNING",
+                            "level": 1
+                        }
+                    ]
+                },
+                "driveDay": {
+                    "levels": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "windows": [
+                        {
+                            "name": "MORNING",
+                            "level": 1
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "name": "unrelated snow three days later changes nothing",
+            "input": {
+                "dayDate": "2026-12-09",
+                "pop": 75,
+                "hours": [
+                    {
+                        "t": "2026-12-08T23:00:00Z",
+                        "tempC": -3.0,
+                        "snowCm": 6.0,
+                        "windKph": null,
+                        "gustKph": null
+                    },
+                    {
+                        "t": "2026-12-09T04:00:00Z",
+                        "tempC": -3.0,
+                        "snowCm": 0.5,
+                        "windKph": null,
+                        "gustKph": null
+                    },
+                    {
+                        "t": "2026-12-12T12:00:00Z",
+                        "tempC": -6.0,
+                        "snowCm": 8.0,
+                        "windKph": null,
+                        "gustKph": null
+                    },
+                    {
+                        "t": "2026-12-12T13:00:00Z",
+                        "tempC": -6.0,
+                        "snowCm": 8.0,
+                        "windKph": null,
+                        "gustKph": null
+                    },
+                    {
+                        "t": "2026-12-12T14:00:00Z",
+                        "tempC": -6.0,
+                        "snowCm": 8.0,
+                        "windKph": null,
+                        "gustKph": null
+                    }
+                ],
+                "blackIce": null,
+                "frost": null,
+                "adjacentSnowCm": [],
+                "outage": null,
+                "outageKinds": []
+            },
+            "expect": {
+                "school": {
+                    "score": 26,
+                    "band": "NONE",
+                    "factors": [
+                        "SNOW_BY_COMMUTE",
+                        "EARLY_END"
+                    ]
+                },
+                "stores": {
+                    "score": 0,
+                    "band": "NONE",
+                    "factors": []
+                },
+                "drive": {
+                    "levels": [
+                        4,
+                        2,
+                        4,
+                        4,
+                        4
+                    ],
+                    "windows": []
+                },
+                "driveDay": {
+                    "levels": [],
+                    "windows": []
                 }
             }
         }
@@ -972,6 +1276,69 @@
                     "RIVER_RISING"
                 ]
             }
+        },
+        {
+            "name": "coastal flood warning floors at its own 70",
+            "input": {
+                "dayTotalMm": 5.0,
+                "worstHourMm": 1.0,
+                "weekMm": [],
+                "coldWeek": false,
+                "alertEvents": [
+                    "Coastal Flood Warning"
+                ],
+                "riverChange6hM": null
+            },
+            "expect": {
+                "level": "VERY_HIGH",
+                "score": 70,
+                "alertEvent": "Coastal Flood Warning",
+                "factors": [
+                    "ALERT"
+                ]
+            }
+        },
+        {
+            "name": "coastal flood advisory floors at its own 35",
+            "input": {
+                "dayTotalMm": 5.0,
+                "worstHourMm": 1.0,
+                "weekMm": [],
+                "coldWeek": false,
+                "alertEvents": [
+                    "Coastal Flood Advisory"
+                ],
+                "riverChange6hM": null
+            },
+            "expect": {
+                "level": "ELEVATED",
+                "score": 35,
+                "alertEvent": "Coastal Flood Advisory",
+                "factors": [
+                    "ALERT"
+                ]
+            }
+        },
+        {
+            "name": "hydrologic outlook alone stays low",
+            "input": {
+                "dayTotalMm": 0.0,
+                "worstHourMm": 0.0,
+                "weekMm": [],
+                "coldWeek": false,
+                "alertEvents": [
+                    "Hydrologic Outlook"
+                ],
+                "riverChange6hM": null
+            },
+            "expect": {
+                "level": "LOW",
+                "score": 25,
+                "alertEvent": "Hydrologic Outlook",
+                "factors": [
+                    "ALERT"
+                ]
+            }
         }
     ],
     "outage": [
@@ -1180,6 +1547,56 @@
                     "GUSTS",
                     "ALERT",
                     "LEAVES_ON"
+                ]
+            }
+        },
+        {
+            "name": "a 20% thunder chance does not unlock red",
+            "input": {
+                "dayDate": "2026-12-28",
+                "gustKph": 90.1,
+                "windKph": 49.9,
+                "rainMm": 94.7,
+                "snowMm": 0.0,
+                "iceMm": 0.0,
+                "thunder": 20,
+                "alertEvents": [
+                    "High Wind Watch"
+                ]
+            },
+            "expect": {
+                "level": "HIGH",
+                "score": 69,
+                "factors": [
+                    "GUSTS",
+                    "SATURATED_GROUND",
+                    "ALERT",
+                    "SUSTAINED_WIND",
+                    "THUNDER",
+                    "LEAVES_OFF"
+                ]
+            }
+        },
+        {
+            "name": "two inches of snow does not unlock high",
+            "input": {
+                "dayDate": "2026-12-26",
+                "gustKph": 80.5,
+                "windKph": 40.0,
+                "rainMm": 50.8,
+                "snowMm": 50.8,
+                "iceMm": 0.0,
+                "thunder": 0,
+                "alertEvents": []
+            },
+            "expect": {
+                "level": "ELEVATED",
+                "score": 44,
+                "factors": [
+                    "GUSTS",
+                    "SATURATED_GROUND",
+                    "WET_SNOW",
+                    "LEAVES_OFF"
                 ]
             }
         }
