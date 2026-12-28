@@ -38,13 +38,13 @@ export function HourlyTable({ hourly, f, timeZone }: { hourly: HourPeriod[]; f: 
                 <span className="hour-feels muted">{h.feelsLikeC != null ? f.temperature(h.feelsLikeC) : "·"}</span>
                 <span className={"hour-precip" + (h.precipProb != null && h.precipProb >= 50 ? " wet" : "")}>
                   {h.precipProb != null && h.precipProb > 0 ? `${h.precipProb}%` : "·"}
-                  {h.precipMm != null && h.precipMm >= 0.2 ? <em> {amountOnly(f.precipitation(h.precipMm))}</em> : null}
+                  {h.precipMm != null && h.precipMm >= 0.2 ? <em> {f.precipitation(h.precipMm).replace(" in", "″")}</em> : null}
                 </span>
                 <span className="hour-wind" title={h.windDirection != null ? `From ${Math.round(h.windDirection)}°` : undefined}>
                   <WindArrow dir={h.windDirection} />
-                  {h.windSpeedKph != null ? f.windNumber(h.windSpeedKph) : "·"}
-                  {h.windGustKph != null && h.windGustKph >= 32 ? <em className="muted"> g{f.windNumber(h.windGustKph)}</em> : null}
+                  {h.windSpeedKph != null ? `${f.windNumber(h.windSpeedKph)} ${f.windUnit()}` : "·"}
                 </span>
+                {gustShown(h) && <span className="hour-gust muted">gust {f.windNumber(h.windGustKph!)}</span>}
                 {h.thunderProb != null && h.thunderProb >= 10 && <span className="hour-thunder" title={`${h.thunderProb}% thunder`}>⚡</span>}
               </div>
             ))}
@@ -61,10 +61,16 @@ export function HourlyTable({ hourly, f, timeZone }: { hourly: HourPeriod[]; f: 
   );
 }
 
-/** "0.02 in" → "0.02": the rail's cells have no room for a unit, and inches are the card's
- * whole precipitation language (the tooltip carries the exact phrasing). */
-function amountOnly(precip: string): string {
-  return precip.replace(/[^0-9.]/g, "").replace(/\.0+$/, "") || precip;
+/**
+ * When a cell earns the gust line — the phone's rule (ForecastSections.kt HourRow.GUST bolds
+ * gusts at ≥ speed + 8 km/h) widened with an absolute floor (≥ 32 kph ≈ 20 mph, where gusts are
+ * the story whatever the wind says). The value inherits the wind line's unit; "gust" reads as
+ * an English word, not a code — owner 2026-12-28 on "g22": "nobody is going to know" shorthand.
+ */
+function gustShown(h: HourPeriod): h is HourPeriod & { windGustKph: number } {
+  const gust = h.windGustKph;
+  if (gust == null) return false;
+  return gust - (h.windSpeedKph ?? 0) >= 8 || gust >= 32;
 }
 
 /** "Tue" for a place-wall date (the rail's day tags; the phone's day headers, same voice). */

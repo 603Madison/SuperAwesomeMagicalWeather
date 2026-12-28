@@ -1,0 +1,1 @@
+The web hourly rail speaks plainly now: wind shows as "8 mph" with the unit, gusts get their own spelled-out line ("gust 24") whenever they matter (>= 8 mph over the wind or >= 20 mph outright), and rain amounts carry their unit ("0.03"" / mm). No more guessing what a bare number or "g22" meant (issue #34).

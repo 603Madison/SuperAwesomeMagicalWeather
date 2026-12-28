@@ -34,8 +34,8 @@ android {
         applicationId = "app.northvane.weather"
         minSdk = 26
         targetSdk = 37
-        versionCode = 50
-        versionName = "2.11.6"
+        versionCode = 51
+        versionName = "2.11.7"
     }
 
     signingConfigs {

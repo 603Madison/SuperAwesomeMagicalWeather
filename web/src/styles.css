@@ -567,7 +567,8 @@ kbd {
 .hour-feels { font-size: 11px; line-height: 1; }
 .hour-precip { color: var(--on-surface-variant); white-space: nowrap; }
 .hour-precip.wet { color: var(--primary); font-weight: var(--w-semibold); }
-.hour-wind { display: inline-flex; align-items: center; gap: 3px; color: var(--on-surface-variant); }
+.hour-wind { display: inline-flex; align-items: center; gap: 3px; color: var(--on-surface-variant); white-space: nowrap; }
+.hour-gust { font-size: 11px; line-height: 1.1; white-space: nowrap; }
 .hour-cell em, .hour-wind em { font-style: normal; }
 .hour-thunder { font-size: 11px; line-height: 1; }
 .hourly-details { margin-top: 6px; }

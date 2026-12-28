@@ -5,6 +5,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.11.7] - 2026-12-28
+
+### Changed
+- **The web hourly rail speaks plainly** (owner: "wtf is the wind speed? nobody is going to know what g22 means" — issue #34). The wind cell now shows its unit — `↘ 8 mph` — instead of a bare number, and gusts get their own spelled-out line (`gust 24`) whenever they matter: at least 8 mph above the wind, or 20 mph outright (the phone's bolding rule). Rain amounts carry their unit too (`0.03″`, or `0.8 mm` in metric), so every number in the rail says what it is.
+
 ## [2.11.6] - 2026-12-28
 
 ### Changed
