@@ -1,7 +1,7 @@
 // Flood risk for a forecast day — a faithful port of core/.../outlook/FloodRisk.kt (the third
-// neighbour on the storm card's risk-chip row). Numbers, thresholds, ramps and the ordered alert
-// floors follow the Kotlin case for case; golden vectors live in docs/models/storm-v2-vectors.json
-// ("flood" array, modelVersion 2) and web/test/storm-v2.test.mjs asserts this port against them.
+// neighbour on the storm card's risk-chip row). Numbers, thresholds, ramps and the longest-name
+// alert floors follow the Kotlin case for case; golden vectors live in docs/models/storm-v2-vectors.json
+// ("flood" array) and web/test/storm-v2.test.mjs asserts this port against them.
 //
 // Units: the contract is metric throughout (docs/server-api.md). The mobile model carries snow
 // depth in mm; the contract sends cm, so day.snowMm below is snowCm × 10 — the same physical
@@ -33,21 +33,41 @@ export interface FloodRisk {
   hasRisk: boolean;
 }
 
-/** FloodRiskModel.ALERT_FLOORS — first event-name containment wins (order is load-bearing). */
-const ALERT_FLOORS: [string, number][] = [
+/**
+ * FloodRiskModel.ALERT_FLOORS — matched LONGEST NAME FIRST (2026-12-28 review, as the Kotlin):
+ * the old first-match table put "Flood Warning"/"Flood Watch" ahead of the coastal rows, so a
+ * Coastal Flood Warning floored at 85 instead of 70. "Coastal Flood Message" is gone (not an NWS
+ * product). Kept in the Kotlin's insertion order: the stable sort below breaks length ties the
+ * same way sortedByDescending does.
+ */
+export const ALERT_FLOORS: [string, number][] = [
   ["Flash Flood Warning", 90],
-  ["Flood Warning", 85], // covers River Flood / Urban & Small City / Areal variants
-  ["Coastal Flood Message", 80],
-  ["Tsunami", 95],
+  ["Flood Warning", 85], // also legacy River Flood / Urban & Small Stream / Areal variants
+  ["Tsunami Warning", 95],
   // 2026-12-25 recalibration (owner: "too sensitive again"): Watches promise POSSIBILITY, so
   // they floor like an Advisory does — ELEVATED alone — and the rain itself, capped below the
   // warning rung, carries a wet Watch day up to HIGH. (Port of FloodRiskModel.ALERT_FLOORS.)
+  ["Flash Flood Watch", 40],
   ["Flood Watch", 40],
+  ["Tsunami Watch", 40],
+  ["Tsunami Advisory", 40],
   ["Coastal Flood Warning", 70],
+  ["Lakeshore Flood Warning", 70],
   ["Coastal Flood Watch", 35],
+  ["Lakeshore Flood Watch", 35],
+  ["Coastal Flood Advisory", 35],
+  ["Lakeshore Flood Advisory", 35],
   ["Flood Advisory", 40],
   ["Hydrologic Outlook", 25],
 ];
+
+const FLOORS_LONGEST_FIRST = [...ALERT_FLOORS].sort((a, b) => b[0].length - a[0].length);
+
+/** FloodRiskModel.floorFor — the floor for an NWS event name, or null when it is not a flood product. */
+export function floodFloorFor(event: string): number | null {
+  const lower = event.toLowerCase();
+  return FLOORS_LONGEST_FIRST.find(([name]) => lower.includes(name.toLowerCase()))?.[1] ?? null;
+}
 
 /**
  * FloodRiskModel.estimate for one forecast day. The app's day window is the GridData 06:00→06:00
@@ -80,9 +100,9 @@ export function estimateFloodRisk(
     const end = new Date(endStr).getTime();
     if (Number.isNaN(start) || Number.isNaN(end)) continue;
     if (!(end > from) || !(start < to)) continue;
-    const hit = ALERT_FLOORS.find(([name]) => alert.event.toLowerCase().includes(name.toLowerCase()));
-    if (!hit || hit[1] <= alertFloor) continue;
-    alertFloor = hit[1];
+    const floor = floodFloorFor(alert.event);
+    if (floor == null || floor <= alertFloor) continue;
+    alertFloor = floor;
     alertEvent = alert.event;
   }
   if (alertFloor > 0) factors.push({ kind: "ALERT", value: alertFloor, detail: alertEvent });

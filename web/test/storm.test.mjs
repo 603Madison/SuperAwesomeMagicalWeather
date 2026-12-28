@@ -3,15 +3,16 @@
 // The NWS gridpoint quantitativePrecipitation can be null/zeroed while the period text promises
 // "rainfall amounts between 1 and 2 inches possible"; the server fills the DAILY entries from
 // that prose (server/.../TextAmounts.kt) but the hourly series stays grid-sourced. lib/storm.ts
-// therefore takes, per hazard, max(hourly sums, the sum of the daily entries for the dates the
-// window touches) — the phone's StormV2.totals rule (shared/.../StormCard2.kt), pinned here with
+// therefore takes, per hazard, the hourly sum when the grid says anything (> 0) and the sum of the
+// daily entries for the dates the window touches only when it is silent — the phone's
+// StormV2.totals rule (shared/.../StormCard2.kt, 2026-12-28: no longer max()), pinned here with
 // the same cases StormCard2Test.kt runs. The quiet fallback card (stormTotals) reads the same
-// numbers, and the trigger thresholds are unchanged — they just test the best-estimate totals.
+// numbers, and the trigger thresholds test these same totals.
 
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { stormMorningFor, stormRiskDays, stormTotals, stormWatch, worstRisk } from "../src/lib/storm.ts";
+import { storm2Day, stormMorningFor, stormRiskDays, stormTotals, stormWatch, worstRisk } from "../src/lib/storm.ts";
 
 // Wall strings the ports pair with nowWallMs(null) in Node's own zone, hour-spaced from "now".
 const pad = (n) => String(n).padStart(2, "0");
@@ -49,9 +50,14 @@ test("hourly totals win when the grid speaks louder than the day", () => {
   const w = stormWatch(hours, [proseDay({ precipMm: 12 })], null);
   assert.ok(Math.abs(w.liquidMm - 30) < 1e-9, `30 (hourly) > 12 (daily): got ${w.liquidMm}`);
   assert.ok(Math.abs(w.rainMm - 30) < 1e-9, "rain keeps the hourly number the same way");
+  // ...and over a fatter daily entry too (2026-12-28 review: max() made the estimate an upper
+  // bound — whole 06:00–06:00 days, prose ranges at their top end).
+  const fat = stormWatch(hours, [proseDay({ precipMm: 50.8 })], null);
+  assert.ok(Math.abs(fat.liquidMm - 30) < 1e-9, `hourly 30 stands over a daily 50.8: got ${fat.liquidMm}`);
+  assert.ok(Math.abs(fat.rainMm - 30) < 1e-9, "rain the same");
 });
 
-test("snow follows the same max rule, and a snow day's liquid is snow, not rain", () => {
+test("snow follows the same pick rule, and a snow day's liquid is snow, not rain", () => {
   const hours = [];
   for (let i = 1; i <= 24; i++) hours.push(dryHour(i));
   const w = stormWatch(hours, [proseDay({ precipMm: 50, snowCm: 20 })], null);
@@ -77,6 +83,44 @@ test("the quiet totals fallback card uses the same numbers", () => {
   for (let i = 1; i <= 6; i++) spoke.push({ ...dryHour(i), precipMm: 5 });
   const t2 = stormTotals(spoke, [proseDay({ precipMm: 12 })], null);
   assert.ok(Math.abs(t2.windows[0].rainMm - 30) < 1e-9, "hourly 30 > daily 12 → 30 wins here too");
+  const t3 = stormTotals(spoke, [proseDay({ precipMm: 50.8 })], null);
+  assert.ok(Math.abs(t3.windows[0].rainMm - 30) < 1e-9, "hourly 30 stands over a daily 50.8 here too");
+});
+
+// storm2Day (2026-12-28 review, StormV2.mornings / view): the drive strip's snow ledger starts
+// at 18:00 the evening before, and the river gauge's 6 h change speaks for today only.
+const ZONE = "America/New_York";
+const hourAt = (start, extra = {}) => ({
+  start, isDay: false, text: null, icon: null, condition: null, temperatureC: -8, feelsLikeC: null,
+  precipProb: 90, precipMm: 0, snowCm: 0, iceMm: 0, windSpeedKph: 10, windGustKph: 15,
+  windDirection: null, humidity: null, dewpointC: null, skyCover: null, thunderProb: null, ...extra,
+});
+const dayOf = (date, extra = {}) => ({
+  date, sunrise: null, sunset: null, highC: -4, lowC: -10, pop: 90, precipMm: 0, snowCm: 0, iceMm: 0,
+  maxGustKph: 15, thunderProb: null, humidityRange: null, cloudRange: null, day: null, night: null, ...extra,
+});
+
+test("storm2Day: an evening dump is still on the morning's roads", () => {
+  const hours = [
+    ...[18, 19, 20, 21, 22].map((h) => hourAt(`2026-12-08T${h}:00`, { snowCm: 4, precipMm: 0.4 })),
+    hourAt("2026-12-09T01:00"), hourAt("2026-12-09T07:00"), hourAt("2026-12-09T08:00"),
+  ];
+  const days = [dayOf("2026-12-08", { snowCm: 20 }), dayOf("2026-12-09")];
+  const b = storm2Day(days[1], days, hours, [], null, ZONE, null, Date.parse("2026-12-08T17:00:00Z"));
+  const morning = b.drive.find((w) => w.name === "MORNING");
+  assert.ok(morning, "the morning window exists");
+  assert.notEqual(morning.level, "GOOD", "20 cm from last evening is not 'Roads looking fine'");
+  assert.equal(morning.reasons[0].kind, "SNOW_COVERED");
+});
+
+test("storm2Day: the river's 6 h change raises today's flood risk only", () => {
+  const rivers = { gages: [{ distanceKm: 3, stageChange6hM: 0.9 }] };
+  const days = [dayOf("2026-12-09"), dayOf("2026-12-10")];
+  const nowMs = Date.parse("2026-12-09T15:00:00Z"); // 10 AM in New York on the 9th
+  const today = storm2Day(days[0], days, [], [], null, ZONE, rivers, nowMs);
+  const tomorrow = storm2Day(days[1], days, [], [], null, ZONE, rivers, nowMs);
+  assert.deepEqual(today.flood.factors.map((f) => f.kind), ["RIVER_RISING"]);
+  assert.deepEqual(tomorrow.flood.factors, [], "a NOW reading says nothing about tomorrow");
 });
 
 // The 2026-12-24 chip-day rule (shared/.../StormCard2.kt StormV2.view): outage and flood grade

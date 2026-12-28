@@ -205,7 +205,11 @@ export function estimateOutage(day: DayPeriod, alerts: WeatherAlertItem[], zone:
   // (floor >= 60: High Wind Warning, Blizzard, Ice Storm, …). An Advisory is exactly the
   // "breezy, be aware" product this grid shrugs off. Verbatim port of OutageEstimator.kt.
   const physical: OutageFactorKind[] = ["ice", "wet_snow", "snow", "thunder", "heat"];
-  const hasPhysical = factors.some((f) => physical.includes(f.factor.kind));
+  // 2026-12-28 review (OutageEstimator.kt): a carrier has to matter on its own — ELEVATED by
+  // itself (>= 20) to unlock HIGH through the bare season, HIGH by itself (>= 45) for red. A 20%
+  // thunder chance (score 5) or two inches of dry snow (2.5) no longer unlocks either gate.
+  const physicalAtLeast = (min: number) => factors.some((f) => physical.includes(f.factor.kind) && f.score >= min);
+  const hasPhysical = physicalAtLeast(PHYSICAL_HIGH_MIN);
   const warningWind = factors.some((f) => f.factor.kind === "alert" && f.score >= 60);
   if (leaves < 0.2 && !hasPhysical && !warningWind && (day.maxGustKph ?? 0) < 88 && total >= 45) total = 44;
   // 2026-12-27 (owner, second call): VERY_HIGH is reserved for a physical wire-carrier (ice,
@@ -213,7 +217,7 @@ export function estimateOutage(day: DayPeriod, alerts: WeatherAlertItem[], zone:
   // Storm Warning, Extreme Wind Warning, Hurricane Warning). A bare 56 mph nor'easter, however
   // loud, stops at HIGH. Port of OutageEstimator.kt's majorAlert ceiling.
   const majorAlert = factors.some((f) => f.factor.kind === "alert" && f.score >= 70);
-  if (!hasPhysical && !majorAlert && total >= 70) total = 69;
+  if (!physicalAtLeast(PHYSICAL_RED_MIN) && !majorAlert && total >= 70) total = 69;
   const level: OutageLevel = total >= 70 ? "VERY_HIGH" : total >= 45 ? "HIGH" : total >= 20 ? "ELEVATED" : "LOW";
   const seen = new Set<string>();
   const ordered: OutageFactor[] = [];
@@ -225,6 +229,12 @@ export function estimateOutage(day: DayPeriod, alerts: WeatherAlertItem[], zone:
   }
   return { level, score: total, factors: ordered, leafCover: leaves, hasRisk: ordered.some((f) => !EXPLANATORY.includes(f.kind)) };
 }
+
+/** OutageEstimator.PHYSICAL_HIGH_MIN: a physical carrier's own score that unlocks HIGH through the bare season. */
+export const PHYSICAL_HIGH_MIN = 20;
+
+/** OutageEstimator.PHYSICAL_RED_MIN: a physical carrier's own score that unlocks VERY_HIGH (0.25 in of ice, ~9 in of wet snow). */
+export const PHYSICAL_RED_MIN = 45;
 
 /** ForecastSections.kt describe(OutageFactor) — labels verbatim. */
 export function describeOutageFactor(f: OutageFactor, fmt: Formatter): string {

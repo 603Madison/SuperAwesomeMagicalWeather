@@ -6,9 +6,9 @@
 // /api/forecast daily totals, matching the mobile fallback that uses daily when hourly lacks amounts).
 
 import type { DayPeriod, HistoryResponse, HourPeriod, RiversResponse, WeatherAlertItem } from "./types";
-import { addDays, wallMs, nowWallMs } from "./time";
+import { addDays, wallMs, nowWallMs, wallOfInstant } from "./time";
 import { schoolRisk, storesRisk, type ClosureRisk } from "./closures";
-import { driveHourly, driveWindows, type DriveWindow } from "./drive";
+import { driveForDay, type DriveWindow } from "./drive";
 import { estimateFloodRisk, nearestRiverChange, type FloodRisk } from "./flood";
 import {
   estimateMorningIce, estimateOutage, levelRank, snowOnGround,
@@ -75,9 +75,10 @@ export function stormTotals(hourly: HourPeriod[], daily: DayPeriod[], timeZone: 
       touched.add(d.date);
       if (d.maxGustKph != null && (gust == null || d.maxGustKph > gust)) gust = d.maxGustKph;
     }
-    // The same best-estimate max rule the storm cockpit uses (stormWatch, the Barrington case:
-    // a silent grid hourly against text-backed daily entries). The quiet card shows the daily
-    // sum when it wins, so the fallback never reads less than the expander either.
+    // The same pick rule the storm cockpit uses (stormWatch, the Barrington case: a silent grid
+    // hourly against text-backed daily entries): the hourly-led sum whenever it says anything
+    // for that hazard, the daily entries only when it is silent (2026-12-28 review: max() made
+    // the estimate an upper bound).
     let dRain = 0;
     let dSnow = 0;
     let dIce = 0;
@@ -89,9 +90,9 @@ export function stormTotals(hourly: HourPeriod[], daily: DayPeriod[], timeZone: 
     }
     windows.push({
       label: `${hours} h`,
-      rainMm: Math.max(rain, dRain),
-      snowCm: Math.max(snow, dSnow),
-      iceMm: Math.max(ice, dIce),
+      rainMm: pickTotal(rain, dRain),
+      snowCm: pickTotal(snow, dSnow),
+      iceMm: pickTotal(ice, dIce),
       gustKph: gust,
     });
   }
@@ -113,12 +114,13 @@ export interface StormWatch {
   /** The future hourly slice (≤36 h, chronological) every storm-v2 surface reads. */
   hours: HourPeriod[];
   /** Next-36 h totals, contract units (snow cm, liquid/ice mm, gust kph). Per hazard these are
-   *  the event's BEST ESTIMATE — max of the hourly sums and the daily entries — see stormWatch.
+   *  the event's best-supported figure — the hourly sum when the grid says anything, the daily
+   *  entries only when it is silent — see stormWatch.
    *  The strip and wind meters keep the raw hourly shape; only the numerals change. */
   snowCm: number;
   liquidMm: number;
   iceMm: number;
-  /** Liquid not already carried by snow or ice — the totals row's Rain numeral, same max rule. */
+  /** Liquid not already carried by snow or ice — the totals row's Rain numeral, same pick rule. */
   rainMm: number;
   gustKph: number | null;
   triggered: boolean;
@@ -132,17 +134,18 @@ export function rainOfHour(h: HourPeriod): number {
 }
 
 /**
- * Totals over the next 36 h of /api/forecast hourly, each hazard raised to per-hazard
- * max(hourly sum, the sum of the DAILY entries for the dates the window touches) — the phone's
- * StormV2.totals rule, mirrored (shared/.../ui/home/StormCard2.kt). WHY (Barrington NH,
- * 2026-12-23): NWS gridpoint quantitativePrecipitation can be null/zeroed while the period text
- * promises "rainfall amounts between 1 and 2 inches possible"; the server fills the daily
- * entries from that prose (server/.../TextAmounts.kt, mirroring the mobile GridData.enrichFromText)
- * but the hourly series stays grid-sourced, so a sums-of-hourly card read LESS than the
- * day+night expander. The max keeps the hourly numbers when the grid speaks (hourly 30 > daily
- * 12 → 30) and lets the daily best estimate win when it doesn't. Trigger thresholds are
- * unchanged — they now test the best-estimate totals, so a prose-promised storm promotes the
- * card instead of staying silent.
+ * Totals over the next 36 h of /api/forecast hourly, per hazard the better-supported figure:
+ * the hourly sum when the grid says anything for that hazard, otherwise the sum of the DAILY
+ * entries for the dates the window touches — the phone's StormV2.totals rule, mirrored
+ * (shared/.../ui/home/StormCard2.kt). WHY (Barrington NH, 2026-12-23): NWS gridpoint
+ * quantitativePrecipitation can be null/zeroed while the period text promises "rainfall amounts
+ * between 1 and 2 inches possible"; the server fills the daily entries from that prose
+ * (server/.../TextAmounts.kt, mirroring the mobile GridData.enrichFromText) but the hourly series
+ * stays grid-sourced, so a sums-of-hourly card read 0. 2026-12-28 review: this used to be
+ * max(hourly, daily), an upper bound — the daily entries cover whole 06:00–06:00 days (rain
+ * outside the event included). When the grid has numbers for the event, those are the estimate
+ * (hourly 30 vs daily 50.8 → 30). Trigger thresholds test these same totals, so a
+ * prose-promised storm over a silent grid still promotes the card.
  */
 export function stormWatch(hourly: HourPeriod[], daily: DayPeriod[], timeZone: string | null | undefined): StormWatch {
   const nowWall = nowWallMs(timeZone);
@@ -176,15 +179,15 @@ export function stormWatch(hourly: HourPeriod[], daily: DayPeriod[], timeZone: s
     iceD += d.iceMm ?? 0;
     if ((d.snowCm ?? 0) < 0.25) rainD += d.precipMm ?? 0;
   }
-  const snowCm = Math.max(snowH, snowD);
-  const liquidMm = Math.max(liquidH, liquidD);
-  const iceMm = Math.max(iceH, iceD);
+  const snowCm = pickTotal(snowH, snowD);
+  const liquidMm = pickTotal(liquidH, liquidD);
+  const iceMm = pickTotal(iceH, iceD);
   return {
     hours,
     snowCm,
     liquidMm,
     iceMm,
-    rainMm: Math.max(rainH, rainD),
+    rainMm: pickTotal(rainH, rainD),
     gustKph,
     triggered:
       snowCm >= STORM2_TRIGGER.snowCm ||
@@ -193,6 +196,9 @@ export function stormWatch(hourly: HourPeriod[], daily: DayPeriod[], timeZone: s
       (gustKph != null && gustKph >= STORM2_TRIGGER.gustKph),
   };
 }
+
+/** StormV2.totals' pick: the hourly figure when it says anything (> 0), else the days' amount. */
+export const pickTotal = (hourly: number, fromDays: number): number => (hourly > 0 ? hourly : fromDays);
 
 /** One sustained-wind run: hours is run length × step, from/to are place-wall strings. */
 export interface GustRunSpan {
@@ -315,12 +321,15 @@ export function storm2Day(
   const adjacent = daily.filter((d) => d.date === addDays(day.date, -1) || d.date === addDays(day.date, 1));
   const school = schoolRisk(day, hourly, ice, zone);
   const stores = storesRisk(day, hourly, adjacent, outage, ice, zone);
-  // The phone's StormCard2 mirrors DriveAbility.report per CALENDAR DAY: the standing-snow
-  // ledger restarts at midnight from that day's hours alone (shared/.../StormCard2.kt
-  // `driveHours = hourly.filter { it.time.atZone(zone).toLocalDate() == dayDate }`).
-  const dayHours = hourly.filter((h) => h.start.slice(0, 10) === day.date);
-  const drive = dayHours.length > 0 ? driveWindows(day.date, driveHourly(dayHours), zone) : [];
-  const flood = estimateFloodRisk(day, hourly, history, alerts, zone, nearestRiverChange(rivers?.gages ?? []));
+  // The phone's StormCard2 / StormV2.mornings use DriveAbility.forDay: the day's own strip, its
+  // standing-snow ledger seeded from 18:00 the evening before, like the closure rows beside it
+  // (an evening dump must not read "Roads looking fine" while closures read SHUT).
+  const drive = driveForDay(day.date, hourly, zone)?.windows ?? [];
+  // The gauge's 6 h change is a NOW reading: it raises today's flood risk only (2026-12-28
+  // review: it used to raise every forecast day). StormV2.mornings' `today`, the place's date.
+  const today = wallOfInstant(new Date(nowMs), zone).slice(0, 10);
+  const river = day.date === today ? nearestRiverChange(rivers?.gages ?? []) : null;
+  const flood = estimateFloodRisk(day, hourly, history, alerts, zone, river);
   return { date: day.date, outage, ice, school, stores, drive, flood };
 }
 

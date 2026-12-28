@@ -1,7 +1,7 @@
 // Drive-ability: is the road you'd drive on right now safe, marginal, or a reason to stay home?
 // A faithful port of core/src/commonMain/kotlin/app/northvane/core/outlook/DriveAbility.kt
-// (issue #26, commit 7ce343a). Same ladder, same thresholds, same reason ordering; the contract
-// lives in docs/models/storm-v2-vectors.json (modelVersion "1"), asserted by BOTH suites.
+// (issue #26). Same ladder, same thresholds, same reason ordering; the contract
+// lives in docs/models/storm-v2-vectors.json, asserted by BOTH suites.
 // The verdict SENTENCES are wording, so they mirror StormV2Text/DriveAbility in lib/stormtext.ts.
 //
 // WHY (units): snow enters as contract cm (`HourPeriod.snowCm`) where the Kotlin divides its mm
@@ -127,6 +127,26 @@ export function driveWindows(day: string, strip: DriveHour[], zone: string | nul
 /** DriveAbility.report — full report for a place-day. */
 export function driveReport(day: string, hours: DriveHourInput[], zone: string | null): DriveReport {
   const strip = driveHourly(hours);
+  return { day, hours: strip, windows: driveWindows(day, strip, zone) };
+}
+
+/**
+ * DriveAbility.forDay — the report the apps show for [day]: the strip holds only [day]'s own
+ * hours, but the standing-snow ledger starts at 18:00 the evening before (the same pile start
+ * as closures.ts), so 20 cm falling 6–11 PM still covers the morning commute's roads. [hours]
+ * may be the whole forecast; null when [day] has no hours.
+ */
+export function driveForDay(day: string, hours: DriveHourInput[], zone: string | null): DriveReport | null {
+  const ledgerStart = wallToEpoch(`${addDays(day, -1)}T18:00`, zone);
+  const dayStart = wallToEpoch(`${day}T00:00`, zone);
+  const dayEnd = wallToEpoch(`${addDays(day, 1)}T00:00`, zone);
+  const span = hours
+    .map((h) => ({ h, t: wallToEpoch(h.start, zone) }))
+    .filter(({ t }) => t >= ledgerStart && t < dayEnd)
+    .sort((a, b) => a.t - b.t); // stable, like sortedBy
+  const ledger = driveHourly(span.map(({ h }) => h));
+  const strip = ledger.filter((_, i) => span[i].t >= dayStart);
+  if (strip.length === 0) return null;
   return { day, hours: strip, windows: driveWindows(day, strip, zone) };
 }
 

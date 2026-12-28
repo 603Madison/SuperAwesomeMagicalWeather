@@ -1,7 +1,7 @@
 // Closure likelihood for a morning (schools/work and stores/deliveries), a faithful port of
-// core/src/commonMain/kotlin/app/northvane/core/outlook/Closures.kt (issue #26, commit 7ce343a).
+// core/src/commonMain/kotlin/app/northvane/core/outlook/Closures.kt (issue #26).
 // Same thresholds, same factor ordering, same banding: every number and branch below mirrors the
-// Kotlin line for line, and docs/models/storm-v2-vectors.json (modelVersion "1") pins the whole
+// Kotlin line for line, and docs/models/storm-v2-vectors.json pins the whole
 // contract — core's StormV2VectorsTest and web/test/storm-v2.test.mjs both assert against it.
 //
 // WHY (units): the vectors' hourly inputs are snow DEPTH in cm (docs/server-api.md /api/forecast
@@ -30,10 +30,14 @@ export type ClosureFactorKind =
   | "BACK_TO_BACK"
   | "OUTAGE";
 
-/** One input that moved a closure score; [value] is metric (cm, mm, °C, km/h). */
+/**
+ * One input that moved a closure score; [value] is metric (cm, mm, °C, km/h). [likelihood] is
+ * set on BLACK_ICE only, so the why-line can say "likely" or "possible" truthfully.
+ */
 export interface ClosureFactor {
   kind: ClosureFactorKind;
   value: number | null;
+  likelihood?: Likelihood | null;
 }
 
 export interface ClosureRisk {
@@ -116,10 +120,10 @@ export function schoolRisk(
   // (floor 45, no bonus), and "possible" ice barely nudges — the card must not cascade.
   if (morning?.blackIce === "likely") {
     score = Math.max(score, 45);
-    factors.push({ kind: "BLACK_ICE", value: null });
+    factors.push({ kind: "BLACK_ICE", value: null, likelihood: "likely" });
   } else if (morning?.blackIce === "possible") {
     score += 12;
-    factors.push({ kind: "BLACK_ICE", value: null });
+    factors.push({ kind: "BLACK_ICE", value: null, likelihood: "possible" });
   }
   if (facts.iceMm >= 2.5) {
     score = Math.max(score, 70);
@@ -177,7 +181,7 @@ export function storesRisk(
     factors.push({ kind: "ICE", value: facts.iceMm });
   } else if (morning?.blackIce != null && depth >= 5) {
     score += 15;
-    factors.push({ kind: "BLACK_ICE", value: null });
+    factors.push({ kind: "BLACK_ICE", value: null, likelihood: morning.blackIce });
   }
   // Back-to-back storm days: lots and doorways never get fully cleared between them.
   // (Kotlin: snowMm ≥ 50 → cm ≥ 5 here; iceMm ≥ 2 stays mm.)
@@ -233,6 +237,11 @@ export interface CommuteFacts {
  * like the Kotlin's atZone(zone).toInstant() calls; window inclusivity mirrors it exactly:
  * the pile window is [18:00 prev, 07:00), the commute is [06:30, 08:30), the ice sum is
  * [18:00 prev, 08:30] (its far end inclusive), the peak window is [04:00, 09:00).
+ *
+ * Every fact is read inside ONE morning's window — 18:00 the evening before through 08:30 — so
+ * another day's snow, even in the same hour list, never moves it (2026-12-28 review: a separate
+ * snow three days later cancelled this morning's EARLY_END, and OVERNIGHT_PEAK only fired for
+ * the week's heaviest hour).
  */
 export function commuteFacts(day: ClosureDay, hours: ClosureHour[], zone: string | null): CommuteFacts {
   const prevDate = addDays(day.date, -1);
@@ -253,14 +262,15 @@ export function commuteFacts(day: ClosureDay, hours: ClosureHour[], zone: string
   let lastSnowy: number | null = null;
   for (const h of hours) {
     const t = wallToEpoch(h.start, zone);
+    const inMorning = t >= pileStart && t <= windowEnd;
     const snowCm = h.snowCm ?? 0; // contract cm = Kotlin snowMm / 10 (see the units note)
     if (t >= pileStart && t < pileEnd) by += snowCm;
     if (t >= windowStart && t < windowEnd) {
       inWindow += snowCm;
       if (h.temperatureC != null) coldest = coldest == null || h.temperatureC < coldest ? h.temperatureC : coldest;
     }
-    if (t >= pileStart && t <= windowEnd) ice += h.iceMm ?? 0;
-    if (snowCm > 0) {
+    if (inMorning) ice += h.iceMm ?? 0;
+    if (inMorning && snowCm > 0) {
       if (snowCm > peakCm) {
         peakCm = snowCm;
         peakAt = t;
