@@ -33,7 +33,8 @@ unsigned or debug-signed APK.
    `fastlane/metadata/android/en-US/changelogs/`,
    `mini/fastlane/metadata/android/en-US/changelogs/` and
    `wear/fastlane/metadata/android/en-US/changelogs/` (up to 500 characters;
-   the release workflow checks for all three).
+   the release workflow checks that all three exist and fails on one over 500,
+   counted with `wc -m`).
 4. Commit and push to `main`.
 5. Start **Actions › Release › Run workflow** on `main` with the version (for example
    `v1.4.3`), or `gh workflow run release.yml -f version=v1.4.3`. Pushing a
@@ -41,8 +42,9 @@ unsigned or debug-signed APK.
    Pages only deploys from `main`). The last job of the run updates the F-Droid
    repository ([docs/FDROID.md](FDROID.md)).
 
-The workflow checks that the version matches `versionName`, runs the tests and
-lint, builds the signed APKs (`SuperAwesomeMagicalWeather-vX.Y.Z.apk`, the
+The workflow checks that the version matches `versionName` and the F-Droid
+changelogs, runs the Android tests and lint, the server tests and the web app's
+tests and build (the same commands as CI's `server-and-web` job), builds the signed APKs (`SuperAwesomeMagicalWeather-vX.Y.Z.apk`, the
 `-Mini-` flip-phone app and, from 2.3.0, the `-Wear-` watch app), writes
 `SHA256SUMS.txt` and publishes the release. All three share the version from
 `app/build.gradle.kts` and the one signing key.
@@ -53,6 +55,14 @@ the iPhone `.ipa` and the Linux `.deb` and `.rpm`, because this repository's rel
 published, files can't be added or replaced. Running the workflow again for a
 version that's already released stops with an error; release a new version
 instead.
+
+After the release is published, the **image** job builds the server and web app
+container image from the released commit (amd64 and arm64) and pushes it to
+`ghcr.io/603madison/superawesomemagicalweather:X.Y.Z`. Only when this is the newest
+non-prerelease version does it also move `:X.Y` and `:latest` (what
+`deploy/compose.yaml` pulls), so re-releasing an older version or publishing a
+beta never changes what servers update to. The **fdroid-repo** job updates the
+F-Droid repository. Check that every job succeeded.
 
 Releases before 1.4.3 were debug-signed (package `app.northvane.weather.debug`)
 and can't be re-signed, because their code doesn't read the signing secrets.

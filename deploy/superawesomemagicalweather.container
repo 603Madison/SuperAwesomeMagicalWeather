@@ -6,7 +6,8 @@
 #   System-wide: copy to /etc/containers/systemd/, then
 #     sudo systemctl daemon-reload && sudo systemctl start superawesomemagicalweather
 #
-# Nothing secret is needed to run it: the server has no accounts and stores no visitor data.
+# Nothing secret is needed to run it: the server has no accounts. The volume holds only the
+# opt-in browser-notification files (vapid.json, subscriptions.json).
 
 [Unit]
 Description=SuperAwesomeMagicalWeather server
@@ -35,6 +36,8 @@ Environment=TZ=America/New_York
 # Environment=SAMW_AIRNOW_KEY=...
 # Your own WeeWX station as the current-conditions source (docs/server-api.md):
 # Environment=SAMW_WEEWX_URL=http://192.168.1.20/weewx/northvane.json
+# Environment=SAMW_WEEWX_LAT=43.2229   (the station's location: required for it to be used)
+# Environment=SAMW_WEEWX_LON=-71.0473
 # Environment=SAMW_WEEWX_NAME=Back garden
 # Browser notifications are opt-in and stored in the volume's subscriptions.json (the one
 # exception to keeping nothing about visitors); they need HTTPS or localhost in the browser.
