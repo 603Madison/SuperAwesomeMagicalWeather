@@ -26,7 +26,7 @@ atomicfu = "0.33.0"
 ktor = "3.6.2"
 # Server (server/): Netty under Ktor gets its security fixes from the Netty BOM; logging via Logback.
 netty = "4.2.22.Final"
-logback = "1.6.8"
+logback = "1.6.10"
 composeMultiplatform = "1.13.0"
 # Wear OS app (wear/): AndroidX only, no Google Play services.
 wearCompose = "1.7.2"
