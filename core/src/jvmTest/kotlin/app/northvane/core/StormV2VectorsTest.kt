@@ -42,7 +42,7 @@ class StormV2VectorsTest {
 
     private companion object {
         /** Bump with every deliberate model change; web/test/storm-v2.test.mjs asserts it too. */
-        const val MODEL_VERSION = "8"
+        const val MODEL_VERSION = "9"
     }
 
     private val zone = ZoneId.of("America/New_York")
@@ -93,6 +93,8 @@ class StormV2VectorsTest {
             Hour("2026-12-09T06:30:00Z", -11.0, snowCm = 5.0, windKph = 45.0, gustKph = 65.0),
             Hour("2026-12-09T07:30:00Z", -11.5, snowCm = 5.0, windKph = 45.0, gustKph = 70.0),
         )),
+        // modelVersion 9: nothing falls this morning, so no EARLY_END (it read 31, "storm
+        // finishing before dawn"): bare black ice floors at 45.
         Scenario("black ice morning over a wet road", "2026-12-09", 70, listOf(
             Hour("2026-12-08T22:00:00Z", 1.5, rainMm = 1.2),
             Hour("2026-12-09T06:30:00Z", -1.5),
@@ -265,7 +267,7 @@ class StormV2VectorsTest {
         if (System.getProperty("samw.genVectors") != "true") return
         val root = buildJsonObject {
             put("modelVersion", MODEL_VERSION)
-            put("comment", "Golden inputs/outputs for closures + drive-ability + flood risk + outage risk (issue #26, the flood chip, and the 2026-12-25 + 2026-12-27 recalibrations + the 2026-12-28 wind-out-of-closures rule + the 2026-12-28 review fixes: one morning's window for closures, the evening-seeded drive day, the outage carrier minimums, longest-name flood products). " +
+            put("comment", "Golden inputs/outputs for closures + drive-ability + flood risk + outage risk (issue #26, the flood chip, and the 2026-12-25 + 2026-12-27 recalibrations + the 2026-12-28 wind-out-of-closures rule + the 2026-12-28 review fixes: one morning's window for closures, the evening-seeded drive day, the outage carrier minimums, longest-name flood products; modelVersion 9: EARLY_END only after snow or ice that actually fell). " +
                 "core StormV2VectorsTest and web/test/storm-v2.test.mjs both assert against this " +
                 "file; regenerate deliberately with -Psamw.genVectors=true.")
             putJsonArray("closures") {

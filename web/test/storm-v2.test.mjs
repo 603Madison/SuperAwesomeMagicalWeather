@@ -37,7 +37,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const vectors = JSON.parse(readFileSync(path.join(here, "..", "..", "docs", "models", "storm-v2-vectors.json"), "utf8"));
 
 test("vectors file is the modelVersion the ports claim", () => {
-  assert.equal(vectors.modelVersion, "8");
+  assert.equal(vectors.modelVersion, "9");
   assert.equal(vectors.closures.length, 14, "scenario set changed: regenerate and re-check the port");
   assert.equal(vectors.flood.length, 12, "flood scenario set changed: regenerate and re-check the port");
   assert.equal(vectors.outage.length, 11, "outage scenario set changed: regenerate and re-check the port");

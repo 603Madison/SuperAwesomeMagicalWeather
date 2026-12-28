@@ -114,6 +114,25 @@ class ClosuresTest {
     }
 
     @Test
+    fun aDryBlackIceMorningHasNoStormToFinishEarly() {
+        // Wet roads freezing under a clear sky: nothing fell this morning, so there is no
+        // "storm finishing before dawn" to soften the call (it read 31 with EARLY_END).
+        val dry = listOf(hour(evening, 17, 1.5), hour(day, 1, -1.5), hour(day, 7, -1.5))
+        val school = Closures.school(daily(70), dry, MorningIce(blackIce = Likelihood.LIKELY), zone)
+        assertEquals(listOf(ClosureFactor.Kind.BLACK_ICE), school.factors.map { it.kind })
+        assertEquals(45, school.score)
+        assertEquals(ClosureBand.LIKELY, school.band)
+        // A quiet dry day carries no factors at all.
+        assertEquals(emptyList(), Closures.school(daily(10), listOf(hour(day, 7, 4.0)), null, zone).factors)
+        // Ice that stopped at 2 AM did fall this morning, and did finish early.
+        val glaze = listOf(hour(evening, 19, -2.0, iceMm = 3.0), hour(day, 2, -2.0, iceMm = 4.0))
+        assertTrue(Closures.school(daily(), glaze, null, zone).factors.any { it.kind == ClosureFactor.Kind.EARLY_END })
+        // ...while freezing rain still falling at 7 AM is not over by dawn, whatever the snow did.
+        val stillIcing = listOf(hour(evening, 20, -3.0, snowCm = 3.0), hour(day, 7, -2.0, iceMm = 1.0))
+        assertFalse(Closures.school(daily(), stillIcing, null, zone).factors.any { it.kind == ClosureFactor.Kind.EARLY_END })
+    }
+
+    @Test
     fun windAloneNeverMovesTheSchoolCall() {
         val snow = listOf(hour(evening, 22, -5.0, snowCm = 6.0), hour(day, 2, -5.0, snowCm = 6.0))
         val windy = snow + hour(day, 7, -4.0, gustKph = 95.0)

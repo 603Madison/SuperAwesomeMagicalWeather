@@ -259,7 +259,7 @@ export function commuteFacts(day: ClosureDay, hours: ClosureHour[], zone: string
   let coldest: number | null = null;
   let peakAt: number | null = null;
   let peakCm = 0;
-  let lastSnowy: number | null = null;
+  let lastFalling: number | null = null;
   for (const h of hours) {
     const t = wallToEpoch(h.start, zone);
     const inMorning = t >= pileStart && t <= windowEnd;
@@ -270,16 +270,17 @@ export function commuteFacts(day: ClosureDay, hours: ClosureHour[], zone: string
       if (h.temperatureC != null) coldest = coldest == null || h.temperatureC < coldest ? h.temperatureC : coldest;
     }
     if (inMorning) ice += h.iceMm ?? 0;
-    if (inMorning && snowCm > 0) {
-      if (snowCm > peakCm) {
-        peakCm = snowCm;
-        peakAt = t;
-      }
-      lastSnowy = t;
+    if (inMorning && snowCm > 0 && snowCm > peakCm) {
+      peakCm = snowCm;
+      peakAt = t;
     }
+    if (inMorning && (snowCm > 0 || (h.iceMm ?? 0) > 0)) lastFalling = t;
   }
   const overnightPeak = peakAt != null && peakAt >= peakFrom && peakAt < peakTo;
-  const overByDawn = lastSnowy == null || lastSnowy < dawn;
+  // 2026-12-28 (Closures.kt): a morning with no snow or ice at all used to count as "over by
+  // dawn", so a dry black-ice morning got EARLY_END (×0.7). Only a storm that actually fell this
+  // morning can finish early.
+  const overByDawn = lastFalling != null && lastFalling < dawn;
   return {
     snowByCommuteCm: by,
     snowInCommuteCm: inWindow,

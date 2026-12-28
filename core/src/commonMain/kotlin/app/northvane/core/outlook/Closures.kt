@@ -215,7 +215,7 @@ object Closures {
                 var coldest: Double? = null
                 var peakAt: Instant? = null
                 var peakCm = 0.0
-                var lastSnowy: Instant? = null
+                var lastFalling: Instant? = null
                 for (h in hours) {
                     val t = h.time
                     // 2026-12-28 review: the peak and the last snowy hour were read over every
@@ -232,16 +232,17 @@ object Closures {
                         h.temperatureC?.let { coldest = if (coldest == null || it < coldest!!) it else coldest }
                     }
                     if (inMorning) ice += h.iceMm ?: 0.0
-                    if (inMorning && snowCm > 0) {
-                        if (snowCm > peakCm) {
-                            peakCm = snowCm
-                            peakAt = t
-                        }
-                        lastSnowy = t
+                    if (inMorning && snowCm > 0 && snowCm > peakCm) {
+                        peakCm = snowCm
+                        peakAt = t
                     }
+                    if (inMorning && (snowCm > 0 || (h.iceMm ?: 0.0) > 0)) lastFalling = t
                 }
                 val overnightPeak = peakAt != null && !peakAt.isBefore(peakFrom) && peakAt.isBefore(peakTo)
-                val overByDawn = lastSnowy == null || lastSnowy.isBefore(dawn)
+                // 2026-12-28: a morning with no snow or ice at all used to count as "over by
+                // dawn", so a dry black-ice morning got EARLY_END ("storm finishing before
+                // dawn", ×0.7). Only a storm that actually fell this morning can finish early.
+                val overByDawn = lastFalling != null && lastFalling.isBefore(dawn)
                 return CommuteFacts(by, inWindow, ice, coldest, overnightPeak, overByDawn)
             }
         }

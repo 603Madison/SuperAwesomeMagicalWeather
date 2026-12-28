@@ -1,6 +1,6 @@
 {
-    "modelVersion": "8",
-    "comment": "Golden inputs/outputs for closures + drive-ability + flood risk + outage risk (issue #26, the flood chip, and the 2026-12-25 + 2026-12-27 recalibrations + the 2026-12-28 wind-out-of-closures rule + the 2026-12-28 review fixes: one morning's window for closures, the evening-seeded drive day, the outage carrier minimums, longest-name flood products). core StormV2VectorsTest and web/test/storm-v2.test.mjs both assert against this file; regenerate deliberately with -Psamw.genVectors=true.",
+    "modelVersion": "9",
+    "comment": "Golden inputs/outputs for closures + drive-ability + flood risk + outage risk (issue #26, the flood chip, and the 2026-12-25 + 2026-12-27 recalibrations + the 2026-12-28 wind-out-of-closures rule + the 2026-12-28 review fixes: one morning's window for closures, the evening-seeded drive day, the outage carrier minimums, longest-name flood products; modelVersion 9: EARLY_END only after snow or ice that actually fell). core StormV2VectorsTest and web/test/storm-v2.test.mjs both assert against this file; regenerate deliberately with -Psamw.genVectors=true.",
     "closures": [
         {
             "name": "quiet dry day",
@@ -55,9 +55,7 @@
                 "school": {
                     "score": 0,
                     "band": "NONE",
-                    "factors": [
-                        "EARLY_END"
-                    ]
+                    "factors": []
                 },
                 "stores": {
                     "score": 0,
@@ -292,11 +290,10 @@
             },
             "expect": {
                 "school": {
-                    "score": 31,
-                    "band": "POSSIBLE",
+                    "score": 45,
+                    "band": "LIKELY",
                     "factors": [
-                        "BLACK_ICE",
-                        "EARLY_END"
+                        "BLACK_ICE"
                     ]
                 },
                 "stores": {
