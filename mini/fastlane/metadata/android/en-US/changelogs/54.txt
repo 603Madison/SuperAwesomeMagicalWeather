@@ -1,0 +1,1 @@
+Urgent alerts fix: when weather.gov's alert service is down, alerts now come from a backup (the Iowa Environmental Mesonet's copy of NWS alerts), and if that fails too the app says it couldn't check alerts instead of showing "No active alerts". The last known alerts stay on screen.
