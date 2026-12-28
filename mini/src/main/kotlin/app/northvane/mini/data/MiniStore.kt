@@ -40,6 +40,8 @@ data class MiniSettings(
     val notifyAsked: Boolean = false,
     /** Morning briefing time, in minutes after midnight; null when off. */
     val briefingMinutes: Int? = null,
+    /** The risk verdicts (outage, flood, closures, black ice, roads) on Today and day details. */
+    val risksEnabled: Boolean = true,
 ) {
     val selected: SavedLocation? get() = places.firstOrNull { it.id == selectedId } ?: places.firstOrNull()
 }

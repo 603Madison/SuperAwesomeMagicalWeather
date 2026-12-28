@@ -208,6 +208,7 @@ class MiniViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setUnits(units: UnitSystem) = viewModelScope.launch { store.update { it.copy(units = units) } }
     fun setTheme(theme: MiniTheme) = viewModelScope.launch { store.update { it.copy(theme = theme) } }
+    fun setRisks(enabled: Boolean) = viewModelScope.launch { store.update { it.copy(risksEnabled = enabled) } }
 
     fun setAlerts(enabled: Boolean, minutes: Int = store.settings.value.alertCheckMinutes) {
         viewModelScope.launch {

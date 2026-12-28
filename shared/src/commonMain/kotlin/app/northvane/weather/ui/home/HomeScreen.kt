@@ -236,19 +236,29 @@ private fun HomeContent(
     // the snapshot's alerts, and the 6 h stage change of the nearest gauge within 15 km while
     // river data is on.
     val riverChange6hM = if (state.settings.waterEnabled) StormV2.riverChange6hM(listOfNotNull(snapshot?.water?.river)) else null
-    val stormV2 = remember(snapshot, storm, zone, state.settings.outageRiskEnabled, riverChange6hM) {
+    // Each risk on the card switches off on its own (settings "In each day's details").
+    val stormToggles = StormV2Toggles(
+        closures = state.settings.closuresEnabled,
+        drive = state.settings.driveEnabled,
+        flood = state.settings.floodEnabled,
+        morningIce = state.settings.morningIceEnabled,
+    )
+    val stormV2 = remember(snapshot, storm, zone, state.settings.outageRiskEnabled, riverChange6hM, stormToggles) {
         if (storm != null) snapshot?.let {
             StormV2.view(
                 it.hourly, it.daily, storm, zone, kotlin.time.Clock.System.now(), state.settings.outageRiskEnabled,
                 history = it.history?.days.orEmpty(), alerts = it.alerts, riverChange6hM = riverChange6hM,
+                toggles = stormToggles,
             )
         } else null
     }
-    val mornings = remember(snapshot, zone, state.settings.stormEnabled, riverChange6hM) {
+    val mornings = remember(snapshot, zone, state.settings.stormEnabled, riverChange6hM, stormToggles) {
         if (state.settings.stormEnabled) snapshot?.let {
             StormV2.mornings(
                 it.daily, it.hourly, zone,
                 history = it.history?.days.orEmpty(), alerts = it.alerts, riverChange6hM = riverChange6hM,
+                today = kotlin.time.Clock.System.now().atZone(zone).toLocalDate(),
+                toggles = stormToggles,
             )
         }.orEmpty() else emptyMap()
     }

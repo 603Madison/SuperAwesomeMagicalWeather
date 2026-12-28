@@ -351,8 +351,9 @@ private fun NowHeader(state: MiniState, snapshot: WeatherSnapshot?, fmt: Fmt) {
                 }
                 // The calibrated risk verdicts (MiniRisks.kt), same models as the full apps:
                 // today's and tomorrow's worst calls in one terse line, only when there is one.
-                val risks = remember(snapshot) {
-                    riskSummaryLine(snapshot.daily.take(2).map { (it.name ?: "Today").lowercase() to dayRisks(snapshot, it) })
+                val risks = remember(snapshot, state.settings.risksEnabled) {
+                    if (!state.settings.risksEnabled) null
+                    else riskSummaryLine(snapshot.daily.take(2).map { (it.name ?: "Today").lowercase() to dayRisks(snapshot, it) })
                 }
                 risks?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = soft, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                 Text(if (state.loading) "Updating…" else "Updated ${fmt.time(snapshot.fetchedAt)}", style = MaterialTheme.typography.labelMedium, color = soft)
@@ -455,7 +456,7 @@ private fun DayScreen(state: MiniState, day: DailyForecast?, fmt: Fmt) {
         }
         facts.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
         // The day's risk verdicts (core models, main-app wording) under the plain numbers.
-        val riskLines = state.snapshot?.let { riskLines(dayRisks(it, day), f) }.orEmpty()
+        val riskLines = state.snapshot?.takeIf { state.settings.risksEnabled }?.let { riskLines(dayRisks(it, day), f) }.orEmpty()
         if (riskLines.isNotEmpty()) {
             Spacer(Modifier.height(6.dp))
             Text("Risks", style = MaterialTheme.typography.titleSmall)
@@ -826,6 +827,8 @@ private fun SettingsScreen(state: MiniState, vm: MiniViewModel, go: (String) -> 
                 app.northvane.core.time.DateTimeFormatter.ofPattern(if (android.text.format.DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a"),
             )
         } ?: "Off"}" to { vm.cycleBriefing() },
+        // After the existing rows, so the keypad paths people (and the key tests) know stay put.
+        "Risk lines: ${if (s.risksEnabled) "On" else "Off"}" to { vm.setRisks(!s.risksEnabled) },
         "Keys & help" to { go(Route.HELP) },
     )
     MiniList(screen = Route.SETTINGS, count = rows.size) { i, focus, onFocused ->

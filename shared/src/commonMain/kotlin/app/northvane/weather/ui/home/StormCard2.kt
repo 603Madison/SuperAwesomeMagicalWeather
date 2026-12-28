@@ -95,6 +95,21 @@ class StormV2View(
     val flood: FloodRisk? = null,
 )
 
+/**
+ * The storm card's per-feature switches (settings "In each day's details"): closures, the
+ * drive-ability ladder and the flood chip each turn off on their own, and black ice only feeds
+ * the closure rows while the black-ice feature is on.
+ */
+data class StormV2Toggles(
+    val closures: Boolean = true,
+    val drive: Boolean = true,
+    val flood: Boolean = true,
+    val morningIce: Boolean = true,
+) {
+    /** The morning-ice estimate the closure model may read for [day]. */
+    fun ice(day: DailyForecast) = if (morningIce) day.morningIce else null
+}
+
 /** One day of the 7-day expander: what its morning does to doors, roads and water (issue #26). */
 class MorningV2(val school: ClosureRisk?, val stores: ClosureRisk?, val drive: DriveWindow?, val flood: FloodRisk? = null)
 
@@ -181,8 +196,9 @@ object StormV2 {
 
     /**
      * The flood chip's visibility rule, in one place for the chip row and the morning dots:
-     * show only when score >= 20 OR an alert product drove the answer — quiet weeks show
-     * nothing, same as the web will.
+     * show only when score >= [FLOOD_CHIP_SCORE] OR an alert product drove the answer — quiet
+     * weeks show nothing, same as the web will. A product below the floor (a Hydrologic Outlook,
+     * 25) shows a LOW chip, which StormV2Text.floodLevel words as "Flooding unlikely".
      */
     fun floodVisible(risk: FloodRisk): Boolean = risk.score >= FLOOD_CHIP_SCORE || risk.alertEvent != null
 
@@ -243,6 +259,7 @@ object StormV2 {
         history: List<ObservedDay> = emptyList(),
         alerts: List<WeatherAlert> = emptyList(),
         riverChange6hM: Double? = null,
+        toggles: StormV2Toggles = StormV2Toggles(),
     ): StormV2View? {
         val hours = window(hourly, now)
         if (hours.isEmpty() || !coming(hours)) return null
@@ -265,15 +282,16 @@ object StormV2 {
         val outage = if (showOutage) riskDays
             .mapNotNull { d -> d.outageRisk?.takeIf { r -> r.hasRisk } }
             .maxWithOrNull(compareBy({ it.level }, { it.score })) else null
-        val school = day?.let { Closures.school(it, hourly, it.morningIce, zone).takeIf { r -> r.visible } }
-        val stores = day?.let { d ->
+        val school = day?.takeIf { toggles.closures }?.let { Closures.school(it, hourly, toggles.ice(it), zone).takeIf { r -> r.visible } }
+        val stores = day?.takeIf { toggles.closures }?.let { d ->
             val adjacent = daily.filter { it.date == dayDate.plusDays(1) || it.date == dayDate.minusDays(1) }
-            Closures.stores(d, hourly, adjacent, d.outageRisk, d.morningIce, zone).takeIf { r -> r.visible }
+            Closures.stores(d, hourly, adjacent, d.outageRisk, toggles.ice(d), zone).takeIf { r -> r.visible }
         }
-        val driveHours = hourly.filter { it.time.atZone(zone).toLocalDate() == dayDate }
-        val drive = day?.takeIf { driveHours.isNotEmpty() }?.let { DriveAbility.report(dayDate, driveHours, zone) }
-        val flood = riskDays
-            .mapNotNull { floodFor(it, hourly, history, alerts, zone, riverChange6hM) }
+        // The day's strip, its snow ledger seeded from 18:00 the evening before (forDay), like
+        // the closure rows beside it: an evening dump must not read "Roads looking fine".
+        val drive = day?.takeIf { toggles.drive }?.let { DriveAbility.forDay(dayDate, hourly, zone) }
+        val flood = if (!toggles.flood) null else riskDays
+            .mapNotNull { floodFor(it, hourly, history, alerts, zone, riverChange6hM.takeIf { _ -> it.date == today }) }
             .maxWithOrNull(compareBy({ it.level }, { it.score }))
         return StormV2View(
             now = now,
@@ -303,15 +321,21 @@ object StormV2 {
         history: List<ObservedDay> = emptyList(),
         alerts: List<WeatherAlert> = emptyList(),
         riverChange6hM: Double? = null,
+        /** The gauge's 6 h change is a NOW reading: it speaks for this day only. */
+        today: LocalDate? = null,
+        toggles: StormV2Toggles = StormV2Toggles(),
     ): Map<LocalDate, MorningV2> =
         daily.mapNotNull { day ->
-            val school = Closures.school(day, hourly, day.morningIce, zone).takeIf { it.visible }
+            val school = if (!toggles.closures) null else Closures.school(day, hourly, toggles.ice(day), zone).takeIf { it.visible }
             val adjacent = daily.filter { it != day && (it.date == day.date.plusDays(1) || it.date == day.date.minusDays(1)) }
-            val stores = Closures.stores(day, hourly, adjacent, day.outageRisk, day.morningIce, zone).takeIf { it.visible }
-            val drive = DriveAbility.report(day.date, hourly.filter { it.time.atZone(zone).toLocalDate() == day.date }, zone)
-                .windows.firstOrNull { it.name == DriveWindow.Name.MORNING }
+            val stores = if (!toggles.closures) null else
+                Closures.stores(day, hourly, adjacent, day.outageRisk, toggles.ice(day), zone).takeIf { it.visible }
+            val drive = if (!toggles.drive) null else DriveAbility.forDay(day.date, hourly, zone)
+                ?.windows?.firstOrNull { it.name == DriveWindow.Name.MORNING }
                 ?.takeIf { it.level >= DriveLevel.CAUTION }
-            val flood = floodFor(day, hourly, history, alerts, zone, riverChange6hM)
+            // 2026-12-28 review: the river's 6 h change used to raise every forecast day.
+            val flood = if (!toggles.flood) null else
+                floodFor(day, hourly, history, alerts, zone, riverChange6hM.takeIf { day.date == today })
             if (school == null && stores == null && drive == null && flood == null) null else day.date to MorningV2(school, stores, drive, flood)
         }.toMap()
 }
@@ -398,11 +422,13 @@ private fun StormTimeline(v: StormV2View, f: UnitFormatter, time: TimeFormat) {
     val maxSnow = hours.maxOfOrNull { it.snowMm ?: 0.0 } ?: 0.0
     val maxRain = hours.maxOfOrNull { rainOf(it) } ?: 0.0
     val maxIce = hours.maxOfOrNull { it.iceMm ?: 0.0 } ?: 0.0
-    val maxGust = (hours.maxOfOrNull { it.windGustKph ?: 0.0 } ?: 0.0).coerceAtLeast(40.0)
+    // The real peak for the corner label; the curve's scale only is floored (2026-12-28 review:
+    // the corner used to print the 40 km/h floor as if it were the storm's gust).
+    val peakGust = hours.maxOfOrNull { it.windGustKph ?: 0.0 } ?: 0.0
+    val maxGust = peakGust.coerceAtLeast(40.0)
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val pickColor = MaterialTheme.colorScheme.primary
     val gustColor = Color(0xFFF97316)
-    val precipUnit = if (f.precipitation(25.4).contains("in")) "″/h" else " mm/h"
     val firstMs = hours.first().time.toEpochMilliseconds()
     val lastMs = hours.last().time.toEpochMilliseconds() + 3_600_000L
     Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
@@ -452,12 +478,12 @@ private fun StormTimeline(v: StormV2View, f: UnitFormatter, time: TimeFormat) {
                     strokeWidth = 1.5.dp.toPx(),
                 )
             }
-            if (maxRain > 0 || maxSnow > 0 || maxIce > 0) Text(
-                "${f.precipitation(maxOf(maxRain, maxSnow, maxIce))}$precipUnit",
-                style = MaterialTheme.typography.labelSmall, color = secondary,
-                modifier = Modifier.align(Alignment.TopStart),
-            )
-            Text("${f.windNumber(maxGust)} ${f.windUnit}", style = MaterialTheme.typography.labelSmall,
+            // Each bar series scales to its own peak, so the corner names each peak in its own
+            // measure: snow as depth, rain/ice as liquid (f.snow / f.precipitation carry the unit).
+            peakRateLabel(maxSnow, maxRain, maxIce, f)?.let {
+                Text(it, style = MaterialTheme.typography.labelSmall, color = secondary, modifier = Modifier.align(Alignment.TopStart))
+            }
+            if (peakGust > 0) Text("gusts ${f.windSpeed(peakGust)}", style = MaterialTheme.typography.labelSmall,
                 color = gustColor, modifier = Modifier.align(Alignment.TopEnd))
         }
         // Three hour anchors (start / middle / end) — the web labels every sixth column; at
@@ -500,6 +526,17 @@ private fun StormTimeline(v: StormV2View, f: UnitFormatter, time: TimeFormat) {
         }
     }
 }
+
+/**
+ * The timeline's corner caption: the heaviest hour of each bar series, in its own measure —
+ * "snow 1.2 in/h · rain 0.40 in/h". Snow is depth and rain/ice are liquid, so they are never
+ * folded into one number. Null when the strip is dry.
+ */
+internal fun peakRateLabel(maxSnowMm: Double, maxRainMm: Double, maxIceMm: Double, f: UnitFormatter): String? = listOfNotNull(
+    maxSnowMm.takeIf { it > 0 }?.let { "snow ${f.snow(it)}/h" },
+    maxRainMm.takeIf { it > 0 }?.let { "rain ${f.precipitation(it)}/h" },
+    maxIceMm.takeIf { it > 0 }?.let { "ice ${f.precipitation(it)}/h" },
+).takeIf { it.isNotEmpty() }?.joinToString(" · ")
 
 /** Rain as liquid not already counted in the snow or ice bars, like [StormTotals]'s rain split. */
 private fun rainOf(h: HourlyForecast): Double {
