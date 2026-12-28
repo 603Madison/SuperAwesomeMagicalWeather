@@ -500,12 +500,19 @@ export function Radar() {
   }, [playing, speed, all.length, nowBoundary, pos >= nowBoundary]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keyboard: space = play/pause, ←/→ = step frames (r and the tab keys are handled app-wide).
+  // Only when nothing in particular has focus (the page body) or the timeline slider has it:
+  // Space must still press a focused button, arrows must still pan a focused map, and the
+  // slider steps frames with its own native arrow handling (so here it only gets Space).
+  const sliderRef = useRef<HTMLInputElement | null>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
-      if (target?.isContentEditable) return;
+      if (e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) return;
+      const target = e.target as Node | null;
+      const onPage = !target || target === document.body || target === document.documentElement || target === document;
+      const onSlider = target != null && target === sliderRef.current;
+      if (!onPage && !onSlider) return;
       if (e.key === " ") { e.preventDefault(); setPlaying((p) => !p); }
+      else if (!onPage) return;
       else if (e.key === "ArrowRight") { e.preventDefault(); touched.current = true; setPlaying(false); setPos((i) => Math.min(i + 1, all.length - 1)); }
       else if (e.key === "ArrowLeft") { e.preventDefault(); touched.current = true; setPlaying(false); setPos((i) => Math.max(i - 1, 0)); }
     };
@@ -570,6 +577,7 @@ export function Radar() {
             </button>
             <div className="radar-slider" style={{ "--boundary": `${nowBoundary > 1 ? ((nowBoundary - 0.5) / (all.length - 1)) * 100 : 0}%` } as CSSProperties}>
               <input
+                ref={sliderRef}
                 type="range"
                 min={0}
                 max={all.length - 1}
