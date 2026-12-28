@@ -1,0 +1,1 @@
+Fixes from a full review: the morning drive counts evening snow, closures and outage ratings are honest, coastal flood alerts get their own levels, storm totals are best estimates again, frost warnings return for gardeners, units follow your setting on the storm card, and new off switches for closures, drive, flood and Mini's risk lines. Alerts keep their backup from 2.11.10.

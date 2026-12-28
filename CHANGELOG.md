@@ -5,6 +5,34 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.12.0] - 2026-12-28
+
+Fixes from a full review of the 2.5–2.11 work: the server, the web app, the storm and risk ratings, and the release process.
+
+### Security
+- **Server:** rate limits on every API route (stricter for map layers and pollen), so nobody can run up your Google Pollen bill or Open-Meteo quota. Web-push subscriptions only accept real browser push services, are capped in number, and the server no longer sends requests to addresses a visitor chooses. The Content Security Policy also forbids `<base>` and plugins. New settings: see server/README.md.
+- **Server:** the home WeeWX station is used only for places within its radius (set `SAMW_WEEWX_LAT`/`SAMW_WEEWX_LON`); before, every place showed the station's readings.
+
+### Fixed
+- **Alerts on the server and web app:** the same failure as 2.11.10's: a weather.gov outage left a pre-storm "no alerts" answer cached for up to 24 hours. Now the Iowa Environmental Mesonet backs it up, a failed check is shown as "Couldn't check alerts" with the last known alerts, and one event is never notified twice.
+- **Web notifications** never arrived (the service worker read its token from storage it can't reach); Settings › Test notification now sends a real push.
+- **Morning drive** counted snow only from midnight, so an evening dump read "Roads looking fine"; it now counts from 6 PM the evening before.
+- **School and work closures** no longer change with a separate storm days later.
+- **Power outage** "Very high" needs a real ice, snow, thunder or heat threat, not a 20% chance of thunder.
+- **Flood:** coastal and lakeshore alerts get their own levels (a Coastal Flood Warning read as an inland "Flooding expected"); a Hydrologic Outlook no longer shows a blank chip ("Flooding unlikely").
+- **Storm totals** are a best estimate again (the middle of a forecast range, not its top), on the phone, web and server alike.
+- **Frost tonight** warns gardeners at the spring and fall threshold again, not only for December's hard frosts.
+- **Storm card:** units follow your setting everywhere (no more "mph" in metric or doubled ″), the chart shows each peak in its own unit, the "Storm passed" recap covers the whole storm and only says what's true, and black ice says "likely" or "possible" as it is.
+- **Server:** the OpenWeatherMap fallback works (it sent the wrong parameters); outages never show a total for the wrong area; rain isn't overstated in snow; the Tonight push can't be skipped; Safari push works.
+- **Web:** the outage row names the right town after switching places; the radar's keys no longer hijack buttons; the radar loads on its own, so the app opens faster.
+- Mini can't crash on an unusual time zone; the river's rise counts for today only.
+
+### Added
+- Off switches for the closures, morning drive and flood ratings (Settings › Today, under "In each day's details"), and for Mini's risk lines.
+
+### Changed
+- Releases now test the server and web app before publishing, the container image is built from the released commit (betas don't move `:latest`), and F-Droid changelogs are checked for length.
+
 ## [2.11.10] - 2026-12-28
 
 An urgent fix for alerts, released on its own during the Dec 28 storm.
