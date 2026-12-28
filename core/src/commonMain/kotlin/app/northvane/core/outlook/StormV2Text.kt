@@ -30,19 +30,33 @@ object StormV2Text {
         ClosureBand.SHUT -> "Many closed"
     }
 
-    /** Why a closure tier scored the way it did; one short line per factor kind. */
-    fun closureFactor(kind: ClosureFactor.Kind) = when (kind) {
+    /**
+     * Why a closure tier scored the way it did; one short line per factor. Reads the factor, not
+     * just its kind (2026-12-28 review): the temperature line must say whether the commute
+     * softened the event (a thaw) or raised it (deep cold), and black ice "likely" only when the
+     * morning-ice estimate says LIKELY.
+     */
+    fun closureFactor(factor: ClosureFactor) = when (factor.kind) {
         ClosureFactor.Kind.SNOW_BY_COMMUTE -> "snow on the roads by the morning commute"
         ClosureFactor.Kind.SNOW_IN_COMMUTE -> "snow falling during the commute"
-        ClosureFactor.Kind.BLACK_ICE -> "black ice likely on untreated roads"
+        ClosureFactor.Kind.BLACK_ICE -> blackIceLine(factor)
         ClosureFactor.Kind.ICE -> "ice glazing the roads"
-        ClosureFactor.Kind.COMMUTE_TEMP -> "commute temperature softening the event"
+        ClosureFactor.Kind.COMMUTE_TEMP ->
+            if (bitterCold(factor)) "bitter cold keeping roads bad and buses grounded"
+            else "a thawing commute softening the event"
         ClosureFactor.Kind.OVERNIGHT_PEAK -> "storm peaking while the plow queue builds"
         ClosureFactor.Kind.EARLY_END -> "storm finishing before dawn gives roads a head start"
         ClosureFactor.Kind.STORES_SNOW -> "deep snow blocking lots and deliveries"
         ClosureFactor.Kind.BACK_TO_BACK -> "back-to-back storm days: lots never fully cleared"
         ClosureFactor.Kind.OUTAGE -> "a likely ice-or-snow outage keeps staff and registers home"
     }
+
+    /** Closures adds the temperature factor at <= -18 °C (raises) or >= -1 °C (softens). */
+    private fun bitterCold(factor: ClosureFactor) = (factor.value ?: 0.0) <= -18.0
+
+    private fun blackIceLine(factor: ClosureFactor) =
+        if (factor.likelihood == app.northvane.core.model.Likelihood.LIKELY) "black ice likely on untreated roads"
+        else "black ice possible on untreated roads"
 
     /** Drive-ability window names for the roll-up pills. */
     fun driveWindow(n: DriveWindow.Name) = when (n) {
@@ -83,7 +97,9 @@ object StormV2Text {
 
     /** Flood chip: level line under the "Flood risk" title. */
     fun floodLevel(level: OutageLevel) = when (level) {
-        OutageLevel.LOW -> "" // no chip when there is no story
+        // 2026-12-28 review: this was "", so a Hydrologic Outlook (floor 25, the one product
+        // that shows a LOW chip) rendered " · 25" on the phone and "Flood risk: " on Mini.
+        OutageLevel.LOW -> "Flooding unlikely"
         OutageLevel.ELEVATED -> "Flooding possible"
         OutageLevel.HIGH -> "Flooding likely where water collects"
         OutageLevel.VERY_HIGH -> "Flooding expected: stay clear of low water"
@@ -116,10 +132,10 @@ object StormV2Text {
     fun describeClosure(factor: ClosureFactor, f: app.northvane.core.util.UnitFormatter): String = when (factor.kind) {
         ClosureFactor.Kind.SNOW_BY_COMMUTE -> "${f.snow(cmToMm(factor.value))} on the roads by the morning commute"
         ClosureFactor.Kind.SNOW_IN_COMMUTE -> "${f.snow(cmToMm(factor.value))} falling during the commute"
-        ClosureFactor.Kind.BLACK_ICE -> "black ice likely on untreated roads"
+        ClosureFactor.Kind.BLACK_ICE -> blackIceLine(factor)
         ClosureFactor.Kind.ICE -> "${f.precipitation(factor.value)} of ice glazing the roads"
         ClosureFactor.Kind.COMMUTE_TEMP ->
-            if ((factor.value ?: 0.0) <= -18.0) "bitter cold on the commute (${f.temperature(factor.value)})"
+            if (bitterCold(factor)) "bitter cold on the commute (${f.temperature(factor.value)})"
             else "a thawing commute (${f.temperature(factor.value)})"
         ClosureFactor.Kind.OVERNIGHT_PEAK -> "storm peaking while the plow queue builds"
         ClosureFactor.Kind.EARLY_END -> "storm finishing before dawn gives roads a head start"

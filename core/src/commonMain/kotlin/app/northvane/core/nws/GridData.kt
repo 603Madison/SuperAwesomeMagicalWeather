@@ -175,12 +175,13 @@ object ForecastDetails {
 
     private val GUST = Regex("""gusts? as high as (\d+) mph""", RegexOption.IGNORE_CASE)
     private val WIND_NUMBERS = Regex("""(\d+)""")
+    // Group 1 is the qualifier ("less than", "up to", "around"); 2 and 3 the amounts.
     private val SNOW = Regex(
-        """snow accumulation of (?:around |up to |less than |)(?:(\w+(?:\.\d+)?) to )?(\w+(?:\.\d+)?|half an|a half) inch""",
+        """snow accumulation of (around |up to |less than |)(?:(\w+(?:\.\d+)?) to )?(\w+(?:\.\d+)?|half an|a half) inch""",
         RegexOption.IGNORE_CASE,
     )
-    private val ICE = Regex("""ice accumulation of (?:around |up to |less than |)(\d*\.?\d+) of an inch""", RegexOption.IGNORE_CASE)
-    private val RAIN = Regex("""rainfall amounts? (?:between |of |)(?:around |up to |less than |)([a-z0-9. ]+?)(?: and ([a-z0-9. ]+?))? (?:of an )?inch""", RegexOption.IGNORE_CASE)
+    private val ICE = Regex("""ice accumulation of (around |up to |less than |)()(\d*\.?\d+) of an inch""", RegexOption.IGNORE_CASE)
+    private val RAIN = Regex("""rainfall amounts? (?:between |of |)(around |up to |less than |)([a-z0-9. ]+?)(?: (?:and|to) ([a-z0-9. ]+?))? (?:of an )?inch""", RegexOption.IGNORE_CASE)
 
     private val WORDS = mapOf(
         "a tenth" to 0.1, "tenth" to 0.1, "a quarter" to 0.25, "quarter" to 0.25, "half an" to 0.5, "a half" to 0.5,
@@ -194,36 +195,78 @@ object ForecastDetails {
     }
 
     /**
+     * One stated amount, in inches: [best] is the figure we show, [floor] the least the prose
+     * promises. "1 to 2 inches" is 1.5 (floor 1); "less than one inch" / "up to an inch" is a
+     * 0-to-X range, so half of it (floor 0); "around 2 inches" is 2 (floor 2).
+     */
+    internal data class Stated(val best: Double, val floor: Double)
+
+    private fun stated(m: MatchResult): Stated? {
+        val qualifier = m.groupValues[1].trim().lowercase()
+        val low = amount(m.groupValues[2])
+        val high = amount(m.groupValues[3])
+        return when {
+            low != null && high != null -> Stated((low + high) / 2.0, minOf(low, high))
+            high == null && low == null -> null
+            qualifier == "less than" || qualifier == "up to" -> (high ?: low)!!.let { Stated(it / 2.0, 0.0) }
+            else -> (high ?: low)!!.let { Stated(it, it) }
+        }
+    }
+
+    /**
+     * A day's amount from its period texts: within ONE period the forecasters often restate the
+     * same figure ("rainfall amounts between 1 and 2 inches ... new rainfall amounts between 1
+     * and 2 inches"), so a period counts its largest statement once; the day and night periods
+     * are separate amounts and add. Null when no period states one.
+     */
+    internal fun statedAmount(regex: Regex, periods: List<String>): Stated? {
+        val perPeriod = periods.mapNotNull { text -> regex.findAll(text).mapNotNull(::stated).maxByOrNull { it.best } }
+        if (perPeriod.isEmpty()) return null
+        return Stated(perPeriod.sumOf { it.best }, perPeriod.sumOf { it.floor })
+    }
+
+    /**
      * Amounts stated in the period prose, used where the gridpoints are silent. A day the grid
      * stamped (detailSource GRID) still gets its null-or-zero precipitation/snow/ice and missing
      * winds filled: NWS grids have shipped a zeroed quantitativePrecipitation against text
      * promising "1 and 2 inches" (Barrington NH, 2026-12-23), and a web user and a phone user
      * must not see different numbers for the same storm — the server's TextAmounts.pick applies
-     * this exact rule (null or zero defers to prose that states an amount; a real grid value wins).
+     * the same rule (null defers to prose; zero defers only to prose that promises more than
+     * nothing; a real grid value wins).
+     *
+     * 2026-12-28 review: the prose used to be read as an upper bound ("less than one inch" was
+     * a full inch; "1 to 2 inches" was 2; the same phrase restated in one period counted twice).
+     * It is now a best estimate: range midpoints, half of a "less than"/"up to" bound, each
+     * period's statement once. A grid 0.0 is kept against a "less than" statement, which it
+     * agrees with; it is filled only when the prose promises a real amount.
      */
     fun enrichFromText(days: List<DailyForecast>): List<DailyForecast> = days.map { d ->
         if (d.detailSource != null && d.detailSource != DetailSource.GRID) return@map d
-        val text = listOfNotNull(d.dayDetail, d.nightDetail).joinToString(" ")
-        if (text.isBlank()) return@map d
+        val periods = listOfNotNull(d.dayDetail, d.nightDetail).filter { it.isNotBlank() }
+        if (periods.isEmpty()) return@map d
+        val text = periods.joinToString(" ")
         val gustMph = GUST.findAll(text).mapNotNull { it.groupValues[1].toDoubleOrNull() }.maxOrNull()
         val windMph = d.windSummary?.let { s -> WIND_NUMBERS.findAll(s).mapNotNull { it.value.toDoubleOrNull() }.maxOrNull() }
-        val snowIn = SNOW.findAll(text).mapNotNull { m -> amount(m.groupValues[2]) ?: amount(m.groupValues[1]) }.sum()
-            .takeIf { SNOW.containsMatchIn(text) }
-        val iceIn = ICE.findAll(text).mapNotNull { it.groupValues[1].toDoubleOrNull() }.sum().takeIf { ICE.containsMatchIn(text) }
-        val rainIn = RAIN.findAll(text).mapNotNull { m -> amount(m.groupValues[2]) ?: amount(m.groupValues[1]) }.sum()
-            .takeIf { RAIN.containsMatchIn(text) }
-        // A grid value that says something (non-null, non-zero) wins; silence defers to prose.
-        fun fill(current: Double?, inches: Double?) = when {
-            inches == null -> current
-            current == null || current == 0.0 -> Units.inchesToMm(inches)
+        val snow = statedAmount(SNOW, periods)
+        val ice = statedAmount(ICE, periods)
+        val rain = statedAmount(RAIN, periods)
+        val snowIn = snow?.best
+        val iceIn = ice?.best
+        val rainIn = rain?.best
+        // A grid value that says something (non-null, non-zero) wins; null defers to prose; a
+        // zero defers only to prose that promises more than nothing.
+        fun fill(current: Double?, amount: Stated?) = when {
+            amount == null -> current
+            current == null -> Units.inchesToMm(amount.best)
+            current == 0.0 && amount.floor > 0.0 -> Units.inchesToMm(amount.best)
             else -> current
         }
         d.copy(
             windMaxKph = d.windMaxKph ?: windMph?.let(Units::mphToKph),
             gustMaxKph = d.gustMaxKph ?: gustMph?.let(Units::mphToKph),
-            snowMm = fill(d.snowMm, snowIn),
-            iceMm = fill(d.iceMm, iceIn),
-            precipitationMm = fill(d.precipitationMm, rainIn),
+            snowMm = fill(d.snowMm, snow),
+            iceMm = fill(d.iceMm, ice),
+            precipitationMm = fill(d.precipitationMm, rain),
             detailSource = d.detailSource
                 ?: if (gustMph != null || snowIn != null || iceIn != null || rainIn != null || windMph != null) DetailSource.TEXT else null,
         )

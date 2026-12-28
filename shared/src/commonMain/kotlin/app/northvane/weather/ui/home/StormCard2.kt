@@ -84,7 +84,7 @@ class StormV2View(
     /** Longest gust runs at 40 and 64 km/h, strongest threshold last. */
     val gustRuns: List<GustRun>,
     val maxGustKph: Double?,
-    /** The totals row's numerals: [StormV2.totals], the daily-aware best estimate (see Barrington note there). */
+    /** The totals row's numerals: [StormV2.totals], the best-supported estimate (see Barrington note there). */
     val totals: StormV2Totals,
     /** The morning the risk chips speak for: outage, closures, roads. */
     val outage: OutageRisk?,
@@ -95,12 +95,28 @@ class StormV2View(
     val flood: FloodRisk? = null,
 )
 
+/**
+ * The storm card's per-feature switches (settings "In each day's details"): closures, the
+ * drive-ability ladder and the flood chip each turn off on their own, and black ice only feeds
+ * the closure rows while the black-ice feature is on.
+ */
+data class StormV2Toggles(
+    val closures: Boolean = true,
+    val drive: Boolean = true,
+    val flood: Boolean = true,
+    val morningIce: Boolean = true,
+) {
+    /** The morning-ice estimate the closure model may read for [day]. */
+    fun ice(day: DailyForecast) = if (morningIce) day.morningIce else null
+}
+
 /** One day of the 7-day expander: what its morning does to doors, roads and water (issue #26). */
 class MorningV2(val school: ClosureRisk?, val stores: ClosureRisk?, val drive: DriveWindow?, val flood: FloodRisk? = null)
 
 /**
  * The cockpit's totals numerals (rain/snow/ice, mm): per hazard the event's best estimate from
- * [StormV2.totals] — never less than what the 7-day expander shows for the same days.
+ * [StormV2.totals] — the gridpoint event total, or the days' prose-backed amounts when the grid
+ * is silent.
  */
 data class StormV2Totals(val rainMm: Double, val snowMm: Double, val iceMm: Double)
 
@@ -180,8 +196,9 @@ object StormV2 {
 
     /**
      * The flood chip's visibility rule, in one place for the chip row and the morning dots:
-     * show only when score >= 20 OR an alert product drove the answer — quiet weeks show
-     * nothing, same as the web will.
+     * show only when score >= [FLOOD_CHIP_SCORE] OR an alert product drove the answer — quiet
+     * weeks show nothing, same as the web will. A product below the floor (a Hydrologic Outlook,
+     * 25) shows a LOW chip, which StormV2Text.floodLevel words as "Flooding unlikely".
      */
     fun floodVisible(risk: FloodRisk): Boolean = risk.score >= FLOOD_CHIP_SCORE || risk.alertEvent != null
 
@@ -208,21 +225,26 @@ object StormV2 {
             ?.heightChangeFt?.let { it * M_PER_FT }
 
     /**
-     * The totals row's numerals: per hazard the max of the [StormSummary]'s hourly event totals
-     * and the sum of the DAILY entries for the storm's covered days. WHY (Barrington NH,
-     * 2026-12-23): NWS gridpoint quantitativePrecipitation can be null or zeroed while the period
-     * text promises "rainfall amounts between 1 and 2 inches possible" — core fills the daily
-     * entries from that prose (GridData.enrichFromText), but StormTotals.fromHours still sums the
-     * silent hourly series, so the cockpit read LESS than the day+night expander. When the
-     * daily-sourced total wins it is the event's best estimate. Rain skips snow-bearing days, the
-     * same split StormTotals.fromDays makes (2.5 mm of depth); the strip and wind meter keep the
-     * raw hourly shape. web/src/lib/storm.ts stormWatch mirrors this rule.
+     * The totals row's numerals, per hazard the better-supported figure: the [StormSummary]'s
+     * hourly event total when the gridpoint series says anything for that hazard, otherwise the
+     * sum of the DAILY entries for the storm's covered days. WHY (Barrington NH, 2026-12-23):
+     * NWS gridpoint quantitativePrecipitation can be null or zeroed while the period text
+     * promises "rainfall amounts between 1 and 2 inches possible" — core fills the daily entries
+     * from that prose (GridData.enrichFromText), but StormTotals.fromHours still sums the silent
+     * hourly series, so the cockpit read 0. 2026-12-28 review: this used to be max(hourly, daily),
+     * which made the "best estimate" an upper bound — the daily entries cover whole 06:00–06:00
+     * days (rain outside the event included) and, until the same review, prose ranges at their
+     * high end. When the grid has numbers for the event itself, those are the estimate. Rain
+     * skips snow-bearing days, the same split StormTotals.fromDays makes (2.5 mm of depth); the
+     * strip and wind meter keep the raw hourly shape. web/src/lib/storm.ts stormWatch must
+     * mirror this rule.
      */
     fun totals(storm: StormSummary, daily: List<DailyForecast>): StormV2Totals {
         val covered = storm.days.mapNotNull { date -> daily.firstOrNull { it.date == date } }
-        val rain = maxOf(storm.rainMm, covered.filter { (it.snowMm ?: 0.0) < 2.5 }.sumOf { it.precipitationMm ?: 0.0 })
-        val snow = maxOf(storm.snowMm, covered.sumOf { it.snowMm ?: 0.0 })
-        val ice = maxOf(storm.iceMm, covered.sumOf { it.iceMm ?: 0.0 })
+        fun pick(hourly: Double, fromDays: Double) = if (hourly > 0.0) hourly else fromDays
+        val rain = pick(storm.rainMm, covered.filter { (it.snowMm ?: 0.0) < 2.5 }.sumOf { it.precipitationMm ?: 0.0 })
+        val snow = pick(storm.snowMm, covered.sumOf { it.snowMm ?: 0.0 })
+        val ice = pick(storm.iceMm, covered.sumOf { it.iceMm ?: 0.0 })
         return StormV2Totals(rain, snow, ice)
     }
 
@@ -237,6 +259,7 @@ object StormV2 {
         history: List<ObservedDay> = emptyList(),
         alerts: List<WeatherAlert> = emptyList(),
         riverChange6hM: Double? = null,
+        toggles: StormV2Toggles = StormV2Toggles(),
     ): StormV2View? {
         val hours = window(hourly, now)
         if (hours.isEmpty() || !coming(hours)) return null
@@ -259,15 +282,16 @@ object StormV2 {
         val outage = if (showOutage) riskDays
             .mapNotNull { d -> d.outageRisk?.takeIf { r -> r.hasRisk } }
             .maxWithOrNull(compareBy({ it.level }, { it.score })) else null
-        val school = day?.let { Closures.school(it, hourly, it.morningIce, zone).takeIf { r -> r.visible } }
-        val stores = day?.let { d ->
+        val school = day?.takeIf { toggles.closures }?.let { Closures.school(it, hourly, toggles.ice(it), zone).takeIf { r -> r.visible } }
+        val stores = day?.takeIf { toggles.closures }?.let { d ->
             val adjacent = daily.filter { it.date == dayDate.plusDays(1) || it.date == dayDate.minusDays(1) }
-            Closures.stores(d, hourly, adjacent, d.outageRisk, d.morningIce, zone).takeIf { r -> r.visible }
+            Closures.stores(d, hourly, adjacent, d.outageRisk, toggles.ice(d), zone).takeIf { r -> r.visible }
         }
-        val driveHours = hourly.filter { it.time.atZone(zone).toLocalDate() == dayDate }
-        val drive = day?.takeIf { driveHours.isNotEmpty() }?.let { DriveAbility.report(dayDate, driveHours, zone) }
-        val flood = riskDays
-            .mapNotNull { floodFor(it, hourly, history, alerts, zone, riverChange6hM) }
+        // The day's strip, its snow ledger seeded from 18:00 the evening before (forDay), like
+        // the closure rows beside it: an evening dump must not read "Roads looking fine".
+        val drive = day?.takeIf { toggles.drive }?.let { DriveAbility.forDay(dayDate, hourly, zone) }
+        val flood = if (!toggles.flood) null else riskDays
+            .mapNotNull { floodFor(it, hourly, history, alerts, zone, riverChange6hM.takeIf { _ -> it.date == today }) }
             .maxWithOrNull(compareBy({ it.level }, { it.score }))
         return StormV2View(
             now = now,
@@ -297,15 +321,21 @@ object StormV2 {
         history: List<ObservedDay> = emptyList(),
         alerts: List<WeatherAlert> = emptyList(),
         riverChange6hM: Double? = null,
+        /** The gauge's 6 h change is a NOW reading: it speaks for this day only. */
+        today: LocalDate? = null,
+        toggles: StormV2Toggles = StormV2Toggles(),
     ): Map<LocalDate, MorningV2> =
         daily.mapNotNull { day ->
-            val school = Closures.school(day, hourly, day.morningIce, zone).takeIf { it.visible }
+            val school = if (!toggles.closures) null else Closures.school(day, hourly, toggles.ice(day), zone).takeIf { it.visible }
             val adjacent = daily.filter { it != day && (it.date == day.date.plusDays(1) || it.date == day.date.minusDays(1)) }
-            val stores = Closures.stores(day, hourly, adjacent, day.outageRisk, day.morningIce, zone).takeIf { it.visible }
-            val drive = DriveAbility.report(day.date, hourly.filter { it.time.atZone(zone).toLocalDate() == day.date }, zone)
-                .windows.firstOrNull { it.name == DriveWindow.Name.MORNING }
+            val stores = if (!toggles.closures) null else
+                Closures.stores(day, hourly, adjacent, day.outageRisk, toggles.ice(day), zone).takeIf { it.visible }
+            val drive = if (!toggles.drive) null else DriveAbility.forDay(day.date, hourly, zone)
+                ?.windows?.firstOrNull { it.name == DriveWindow.Name.MORNING }
                 ?.takeIf { it.level >= DriveLevel.CAUTION }
-            val flood = floodFor(day, hourly, history, alerts, zone, riverChange6hM)
+            // 2026-12-28 review: the river's 6 h change used to raise every forecast day.
+            val flood = if (!toggles.flood) null else
+                floodFor(day, hourly, history, alerts, zone, riverChange6hM.takeIf { day.date == today })
             if (school == null && stores == null && drive == null && flood == null) null else day.date to MorningV2(school, stores, drive, flood)
         }.toMap()
 }
@@ -392,11 +422,13 @@ private fun StormTimeline(v: StormV2View, f: UnitFormatter, time: TimeFormat) {
     val maxSnow = hours.maxOfOrNull { it.snowMm ?: 0.0 } ?: 0.0
     val maxRain = hours.maxOfOrNull { rainOf(it) } ?: 0.0
     val maxIce = hours.maxOfOrNull { it.iceMm ?: 0.0 } ?: 0.0
-    val maxGust = (hours.maxOfOrNull { it.windGustKph ?: 0.0 } ?: 0.0).coerceAtLeast(40.0)
+    // The real peak for the corner label; the curve's scale only is floored (2026-12-28 review:
+    // the corner used to print the 40 km/h floor as if it were the storm's gust).
+    val peakGust = hours.maxOfOrNull { it.windGustKph ?: 0.0 } ?: 0.0
+    val maxGust = peakGust.coerceAtLeast(40.0)
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val pickColor = MaterialTheme.colorScheme.primary
     val gustColor = Color(0xFFF97316)
-    val precipUnit = if (f.precipitation(25.4).contains("in")) "″/h" else " mm/h"
     val firstMs = hours.first().time.toEpochMilliseconds()
     val lastMs = hours.last().time.toEpochMilliseconds() + 3_600_000L
     Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
@@ -446,12 +478,12 @@ private fun StormTimeline(v: StormV2View, f: UnitFormatter, time: TimeFormat) {
                     strokeWidth = 1.5.dp.toPx(),
                 )
             }
-            if (maxRain > 0 || maxSnow > 0 || maxIce > 0) Text(
-                "${f.precipitation(maxOf(maxRain, maxSnow, maxIce))}$precipUnit",
-                style = MaterialTheme.typography.labelSmall, color = secondary,
-                modifier = Modifier.align(Alignment.TopStart),
-            )
-            Text("${f.windNumber(maxGust)} ${f.windUnit}", style = MaterialTheme.typography.labelSmall,
+            // Each bar series scales to its own peak, so the corner names each peak in its own
+            // measure: snow as depth, rain/ice as liquid (f.snow / f.precipitation carry the unit).
+            peakRateLabel(maxSnow, maxRain, maxIce, f)?.let {
+                Text(it, style = MaterialTheme.typography.labelSmall, color = secondary, modifier = Modifier.align(Alignment.TopStart))
+            }
+            if (peakGust > 0) Text("gusts ${f.windSpeed(peakGust)}", style = MaterialTheme.typography.labelSmall,
                 color = gustColor, modifier = Modifier.align(Alignment.TopEnd))
         }
         // Three hour anchors (start / middle / end) — the web labels every sixth column; at
@@ -495,6 +527,17 @@ private fun StormTimeline(v: StormV2View, f: UnitFormatter, time: TimeFormat) {
     }
 }
 
+/**
+ * The timeline's corner caption: the heaviest hour of each bar series, in its own measure —
+ * "snow 1.2 in/h · rain 0.40 in/h". Snow is depth and rain/ice are liquid, so they are never
+ * folded into one number. Null when the strip is dry.
+ */
+internal fun peakRateLabel(maxSnowMm: Double, maxRainMm: Double, maxIceMm: Double, f: UnitFormatter): String? = listOfNotNull(
+    maxSnowMm.takeIf { it > 0 }?.let { "snow ${f.snow(it)}/h" },
+    maxRainMm.takeIf { it > 0 }?.let { "rain ${f.precipitation(it)}/h" },
+    maxIceMm.takeIf { it > 0 }?.let { "ice ${f.precipitation(it)}/h" },
+).takeIf { it.isNotEmpty() }?.joinToString(" · ")
+
 /** Rain as liquid not already counted in the snow or ice bars, like [StormTotals]'s rain split. */
 private fun rainOf(h: HourlyForecast): Double {
     val snow = h.snowMm ?: 0.0
@@ -510,7 +553,7 @@ private fun Bar(height: Dp, color: Color) =
     Box(Modifier.width(14.dp).height(height).clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)).background(color))
 
 /** Big numerals with units, one per hazard that adds up — the [StormV2.totals] best estimate
- *  (daily-aware when the grid is silent), not the raw hourly event sums. */
+ *  (the days' prose-backed amounts when the grid is silent). */
 @Composable
 private fun StormTotalsRow(v: StormV2View, f: UnitFormatter) {
     val totals = v.totals
@@ -580,10 +623,10 @@ private fun StormRiskChips(v: StormV2View, open: String?, onToggle: (String) -> 
             add(RiskChipUi("flood", "Flood risk", StormV2Text.floodLevel(it.level), outageColor(it.level), it.factors.map { x -> describeFlood(x, f) }, it.score))
         }
         v.school?.let {
-            add(RiskChipUi("school", StormV2Text.CLOSURE_SCHOOL_TITLE, StormV2Text.schoolBand(it.band), closureColor(it.band), it.factors.map { x -> StormV2Text.closureFactor(x.kind) }, it.score))
+            add(RiskChipUi("school", StormV2Text.CLOSURE_SCHOOL_TITLE, StormV2Text.schoolBand(it.band), closureColor(it.band), it.factors.map { x -> StormV2Text.closureFactor(x) }, it.score))
         }
         v.stores?.let {
-            add(RiskChipUi("stores", StormV2Text.CLOSURE_STORES_TITLE, StormV2Text.storesBand(it.band), closureColor(it.band), it.factors.map { x -> StormV2Text.closureFactor(x.kind) }, it.score))
+            add(RiskChipUi("stores", StormV2Text.CLOSURE_STORES_TITLE, StormV2Text.storesBand(it.band), closureColor(it.band), it.factors.map { x -> StormV2Text.closureFactor(x) }, it.score))
         }
         worstDrive?.let {
             add(

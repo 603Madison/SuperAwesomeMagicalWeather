@@ -284,6 +284,12 @@ private fun TodayPage(state: MainUiState, container: AppContainer, onBack: () ->
                 subtitle = "Nights near 20°F or colder, with steps to protect your pipes")
             LabeledSwitch("Black ice & frost", s.morningIceEnabled, { on -> update { setMorningIce(on) } },
                 subtitle = "Icy roads and frosty windshields that morning")
+            LabeledSwitch("School & store closures", s.closuresEnabled, { on -> update { setClosures(on) } },
+                subtitle = "Delay and closure odds for the morning, on the storm card and in each day")
+            LabeledSwitch("Road conditions", s.driveEnabled, { on -> update { setDrive(on) } },
+                subtitle = "How the morning and evening drives look, on the storm card and in each day")
+            LabeledSwitch("Flood risk", s.floodEnabled, { on -> update { setFlood(on) } },
+                subtitle = "Heavy rain, flood products and full ground, on the storm card and in each day")
         }
         if (s.auroraEnabled && container.platform.frequentBackgroundChecks) {
             SectionCard("Aurora") {

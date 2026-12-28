@@ -40,7 +40,9 @@ data class DayRisks(
 /** Same gates as the main app's storm chips: hasRisk, flood score >= 30 or an alert product,
  *  the closure VISIBLE_SCORE band, and the morning drive once roads reach CAUTION. */
 fun dayRisks(snapshot: WeatherSnapshot, day: DailyForecast): DayRisks {
-    val zone = ZoneId.of(snapshot.timeZoneId)
+    // A cached snapshot with a zone this phone's tz database doesn't know must not crash the
+    // composition that calls this (2026-12-28 review); same fallback as the rest of Mini.
+    val zone = runCatching { ZoneId.of(snapshot.timeZoneId) }.getOrNull() ?: ZoneId.systemDefault()
     val hours = snapshot.hourly
     val outage = day.outageRisk?.takeIf { it.hasRisk }
     val flood = FloodRiskModel.estimate(day, hours, emptyList(), snapshot.alerts, zone, null)
@@ -50,10 +52,10 @@ fun dayRisks(snapshot: WeatherSnapshot, day: DailyForecast): DayRisks {
     val adjacent = snapshot.daily.filter { it.date == day.date.plusDays(1) || it.date == day.date.minusDays(1) }
     val stores = Closures.stores(day, hours, adjacent, outage, morning, zone).takeIf { it.visible }?.band
     val ice = morning?.blackIce
-    val dayHours = hours.filter { it.time.atZone(zone).toLocalDate() == day.date }
-    val drive = if (dayHours.isNotEmpty()) DriveAbility.report(day.date, dayHours, zone).windows
-        .firstOrNull { it.name == DriveWindow.Name.MORNING }
-        ?.level?.takeIf { it >= DriveLevel.CAUTION } else null
+    // The day's strip with the evening before's snow still on the roads (DriveAbility.forDay).
+    val drive = DriveAbility.forDay(day.date, hours, zone)?.windows
+        ?.firstOrNull { it.name == DriveWindow.Name.MORNING }
+        ?.level?.takeIf { it >= DriveLevel.CAUTION }
     return DayRisks(outage, flood, school, stores, ice, drive)
 }
 

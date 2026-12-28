@@ -254,9 +254,14 @@ class StormCard2Test {
 
     @Test
     fun hourlyTotalsWinWhenTheGridSpeaksLouder() {
-        // The max rule, not a replacement: hourly 30 mm beats a thinner daily entry (12 mm).
+        // The grid's own event total is the estimate whenever it says anything: 30 mm hourly
+        // over a thinner daily entry (12 mm)...
         val t = StormV2.totals(summary(listOf(totalsDay), rainMm = 30.0), listOf(totalsDaily(rainMm = 12.0)))
         assertEquals(30.0, t.rainMm, 1e-9)
+        // ...and over a fatter one (2026-12-28 review: max() made the "best estimate" an upper
+        // bound — whole 06:00–06:00 days, prose ranges at their top end).
+        val fat = StormV2.totals(summary(listOf(totalsDay), rainMm = 30.0), listOf(totalsDaily(rainMm = 50.8)))
+        assertEquals(30.0, fat.rainMm, 1e-9)
         // Snow the same: the silent scan takes the daily depth, the heavier scan keeps its number.
         val snow = StormV2.totals(summary(listOf(totalsDay), snowMm = 0.0), listOf(totalsDaily(rainMm = 19.05, snowMm = 76.2)))
         assertEquals(76.2, snow.snowMm, 1e-9)
@@ -311,5 +316,79 @@ class StormCard2Test {
         // The strip keeps the (silent) hourly shape — only the numerals change.
         assertEquals(2, view.strip.size) // the two gusting hours; the dry quiet hour isn't in the storm line
         assertEquals(0.0, view.strip.sumOf { it.precipitationMm ?: 0.0 }, 1e-9)
+    }
+    // --- 2026-12-28 review: river today only, per-feature switches, the evening-seeded drive ---
+
+    private fun at(iso: String, snowCm: Double = 0.0, tempC: Double = -8.0) = HourlyForecast(
+        time = Instant.parse(iso), temperatureC = tempC, condition = WeatherCondition.SNOW, isDaytime = false,
+        shortForecast = null, precipitationChance = null, windSpeedKph = null, windDirection = null, humidityPercent = null,
+        precipitationMm = snowCm / 10.0, snowMm = snowCm * 10.0,
+    )
+
+    /** 20 cm 6–11 PM EST on Jan 15, a dry −8 °C night, a dry Jan 16 commute. */
+    private val eveningDump = listOf(
+        at("2026-01-15T23:00:00Z", 4.0), at("2026-01-16T00:00:00Z", 4.0), at("2026-01-16T01:00:00Z", 4.0),
+        at("2026-01-16T02:00:00Z", 4.0), at("2026-01-16T03:00:00Z", 4.0),
+        at("2026-01-16T06:00:00Z"), at("2026-01-16T12:00:00Z"), at("2026-01-16T13:00:00Z"),
+    )
+    private val dumpDay = DailyForecast(floodDay, "Friday", -4.0, -10.0, WeatherCondition.SNOW, true, "Snow", 90, snowMm = 200.0)
+    private val dumpStorm = StormSummary("Snowstorm", PrecipKind.SNOW, eveningDump.first().time, eveningDump[4].time.plusSeconds(3600),
+        listOf(LocalDate.parse("2026-01-15"), floodDay), 0.0, 200.0, 0.0, null, null)
+
+    @Test
+    fun theDriveChipCarriesTheEveningsSnowIntoTheMorning() {
+        val view = assertNotNull(StormV2.view(eveningDump, listOf(dumpDay), dumpStorm, floodZone, now, showOutage = false))
+        assertEquals(ClosureBand.SHUT, view.school?.band)
+        val morning = view.drive?.windows?.single { it.name == app.northvane.core.outlook.DriveWindow.Name.MORNING }
+        assertNotNull(morning)
+        assertTrue(morning.level > DriveLevel.GOOD, "closures SHUT beside 'Roads looking fine'")
+        // The strip still shows only the day itself.
+        assertTrue(view.drive!!.hours.all { it.time.atZone(floodZone).toLocalDate() == floodDay })
+    }
+
+    @Test
+    fun eachRiskSwitchesOffOnItsOwn() {
+        val all = assertNotNull(StormV2.view(eveningDump, listOf(dumpDay), dumpStorm, floodZone, now, showOutage = false))
+        assertNotNull(all.school)
+        assertNotNull(all.drive)
+        val noClosures = assertNotNull(StormV2.view(eveningDump, listOf(dumpDay), dumpStorm, floodZone, now, showOutage = false,
+            toggles = StormV2Toggles(closures = false)))
+        assertNull(noClosures.school)
+        assertNull(noClosures.stores)
+        assertNotNull(noClosures.drive)
+        val noDrive = assertNotNull(StormV2.view(eveningDump, listOf(dumpDay), dumpStorm, floodZone, now, showOutage = false,
+            toggles = StormV2Toggles(drive = false)))
+        assertNull(noDrive.drive)
+        assertNotNull(noDrive.school)
+        // Flood: the warning's morning row disappears with the switch.
+        assertTrue(StormV2.mornings(listOf(rainDay(30.0)), emptyList(), floodZone, alerts = listOf(floodWarning()),
+            toggles = StormV2Toggles(flood = false)).isEmpty())
+        // Black ice feeds the closure rows only while black ice is on.
+        val icy = DailyForecast(floodDay, "Friday", 1.0, -3.0, WeatherCondition.CLEAR, true, "Clear", 70,
+            morningIce = app.northvane.core.model.MorningIce(blackIce = app.northvane.core.model.Likelihood.LIKELY))
+        val commute = listOf(at("2026-01-16T12:00:00Z", tempC = -1.5))
+        assertNotNull(StormV2.mornings(listOf(icy), commute, floodZone)[floodDay]?.school)
+        assertNull(StormV2.mornings(listOf(icy), commute, floodZone, toggles = StormV2Toggles(morningIce = false))[floodDay]?.school)
+    }
+
+    @Test
+    fun theRiversSixHourChangeSpeaksForTodayOnly() {
+        // 31.25 mm (score 20) + a 0.46 m/6h rise (+15) = 35 on the gauge's own day...
+        val withRiver = StormV2.mornings(listOf(rainDay(31.25)), emptyList(), floodZone, riverChange6hM = 0.4572, today = floodDay)
+        assertEquals(35, withRiver[floodDay]?.flood?.score)
+        // ...but the same reading must not raise a later forecast day (it used to raise all seven).
+        val later = StormV2.mornings(listOf(rainDay(31.25)), emptyList(), floodZone, riverChange6hM = 0.4572, today = floodDay.minusDays(1))
+        assertNull(later[floodDay])
+    }
+
+    @Test
+    fun theTimelineCornerNamesEachPeakInItsOwnMeasure() {
+        val metric = UnitFormatter(UnitSystem.METRIC)
+        val imperial = UnitFormatter(UnitSystem.IMPERIAL)
+        // Never "3.1 mm mm/h" or "0.40 in″/h", and snow depth is never folded into liquid.
+        assertEquals("rain 3.1 mm/h", peakRateLabel(0.0, 3.1, 0.0, metric))
+        assertEquals("rain 0.40 in/h", peakRateLabel(0.0, 10.16, 0.0, imperial))
+        assertEquals("snow 2.5 cm/h · ice 1.0 mm/h", peakRateLabel(25.0, 0.0, 1.0, metric))
+        assertNull(peakRateLabel(0.0, 0.0, 0.0, metric))
     }
 }
