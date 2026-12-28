@@ -58,7 +58,8 @@ class FieldRoutesTest {
             assertEquals(400, client.get("/api/field?var=vibes&bbox=-71,42,-70,43").status.value)
             assertEquals(400, client.get("/api/field?var=wind&bbox=nope").status.value)
 
-            val (minLon, minLat, maxLon, maxLat) = listOf(-71.1, 42.9, -70.6, 43.4)
+            // Requested -71.1,42.9,-70.6,43.4 → cached and answered as its quarter-degree box.
+            val (minLon, minLat, maxLon, maxLat) = listOf(-71.25, 42.75, -70.5, 43.5)
             val shape = lattice(minLon, minLat, maxLon, maxLat, 18)
             services.cache.put(
                 fieldKey("temp", minLon, minLat, maxLon, maxLat, 0, shape),
@@ -66,12 +67,16 @@ class FieldRoutesTest {
                     List(shape.nx * shape.ny) { 3.0 }, null, 3.0, 3.0, "open-meteo"),
                 CacheTtl.FIELD_MS,
             )
-            val ok = client.get("/api/field?var=temp&bbox=$minLon,$minLat,$maxLon,$maxLat")
+            val ok = client.get("/api/field?var=temp&bbox=-71.1,42.9,-70.6,43.4")
             assertEquals(200, ok.status.value)
             val body = LenientJson.parseToJsonElement(ok.bodyAsText()).asObj()!!
             assertEquals("temp", body.str("var"))
             assertEquals(shape.nx, body.int("nx"))
             assertEquals(3.0, body.dbl("min")!!, 0.001)
+            // A neighbouring viewport inside the same quarter-degree box shares the entry, and
+            // both are told the box that was sampled — not the first visitor's viewport.
+            val near = LenientJson.parseToJsonElement(client.get("/api/field?var=temp&bbox=-71.13,42.81,-70.52,43.38").bodyAsText()).asObj()!!
+            assertEquals("[-71.25,42.75,-70.5,43.5]", near["bbox"].toString())
         } finally {
             services.close()
         }

@@ -14,6 +14,9 @@ class ApiError(val status: HttpStatusCode, val code: String, message: String) : 
         fun unauthorized(message: String) = ApiError(HttpStatusCode.Unauthorized, "unauthorized", message)
         fun upstream(message: String) = ApiError(HttpStatusCode.BadGateway, "upstream", message)
         fun upstreamTimeout(message: String) = ApiError(HttpStatusCode.GatewayTimeout, "upstream_timeout", message)
+        fun tooManyRequests(message: String = "Too many requests from this address; try again shortly.") =
+            ApiError(HttpStatusCode.TooManyRequests, "rate_limited", message)
+        fun unavailable(code: String, message: String) = ApiError(HttpStatusCode.ServiceUnavailable, code, message)
     }
 }
 

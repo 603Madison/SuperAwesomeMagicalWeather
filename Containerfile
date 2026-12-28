@@ -28,8 +28,8 @@ RUN apk add --no-cache tini \
     && addgroup -S -g 1000 samw && adduser -S -D -H -u 1000 -G samw samw \
     && mkdir -p /data && chown samw:samw /data && chmod 700 /data
 COPY --from=server /src/server/build/install/samw-server /opt/samw
-# The server keeps nothing of its visitors (docs/server-api.md): /data is a mount point only so
-# caches or future state have somewhere private to live.
+# No accounts (docs/server-api.md). /data holds the one stored exception: the push identity
+# (vapid.json) and opt-in notification subscriptions (subscriptions.json).
 ENV SAMW_DATA_DIR=/data \
     SAMW_PORT=8080 \
     JAVA_OPTS="-XX:MaxRAMPercentage=75 -XX:+UseSerialGC"

@@ -21,7 +21,11 @@ class WeeWxTest {
     private val now = Instant.parse("2026-12-19T01:55:00Z")
 
     private fun config(url: String? = "http://127.0.0.1:9/northvane.json", maxAgeMin: Int = 30) =
-        ServerConfig(dataDir = File("."), port = 0, weewxUrl = url, weewxMaxAgeMin = maxAgeMin, upstreamTimeoutMs = 2_000)
+        ServerConfig(
+            dataDir = File("."), port = 0, weewxUrl = url, weewxMaxAgeMin = maxAgeMin, upstreamTimeoutMs = 2_000,
+            // The station sits ~1 km from the test place (33.9585,-83.3775).
+            weewxLat = 33.95, weewxLon = -83.37,
+        )
 
     // --- format auto-detection, exactly like the mobile detect() ---
 
@@ -192,7 +196,7 @@ class WeeWxTest {
             pressureHpa = 1021.3,
             rainTodayMm = 1.2,
         )
-        services.cache.put("weewx:$key", reading, CacheTtl.WEEWX_MS)
+        services.cache.put(com.weather.server.routes.WEEWX_CACHE_KEY, reading, CacheTtl.WEEWX_MS)
         services.cache.put("current:$key", currentSeed(source = "observation", temperatureC = 9.9, condition = "mostly_cloudy"), CacheTtl.CURRENT_MS)
         application { module(services) }
         try {

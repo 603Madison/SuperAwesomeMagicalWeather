@@ -23,8 +23,9 @@ cd deploy && podman compose up -d      # or docker compose up -d
 [`deploy/compose.yaml`](../deploy/compose.yaml) and the
 [`deploy/superawesomemagicalweather.container`](../deploy/superawesomemagicalweather.container)
 Quadlet unit are the podman pointers; both publish host `:8085` and mount `./data` at `/data`. The
-data volume keeps nothing you'd miss: the server holds no state about its visitors, only in-RAM
-caches (the mount point is reserved for future scratch use).
+data volume holds only the browser-notification files: `vapid.json` (the server's push identity)
+and `subscriptions.json` (opt-in subscriptions). Everything else is in-RAM caches. Lose the volume
+and the server starts clean; browsers that had notifications on need to turn them on again.
 
 Images are published for `linux/amd64` and `linux/arm64`. To build one: `podman build -t
 superawesomemagicalweather .` in the repository.
@@ -37,8 +38,17 @@ Environment variables (all optional; the full table with defaults is in
 | Variable | |
 | --- | --- |
 | `SAMW_PORT`, `SAMW_HOST` | Where the server listens (`8080`, `0.0.0.0`). |
-| `SAMW_DATA_DIR` | The `/data` mount point (nothing persisted today). |
-| `SAMW_TRUST_PROXY` | Believe `X-Forwarded-*` headers behind your own reverse proxy. |
+| `SAMW_DATA_DIR` | The `/data` mount point (push identity and subscriptions). |
+| `SAMW_TRUST_PROXY` | Believe `X-Forwarded-*` headers behind your own reverse proxy: the client address (for rate limits) is the one the proxy appended to `X-Forwarded-For`. Off by default; leave it off when the server is reachable directly. |
+| `SAMW_RATE_LIMIT_PER_MIN` | Requests per client per minute to `/api/` (`300`, also the burst); `0` turns limiting off. Past it: `429` with `Retry-After`. `/api/health` is never limited. |
+| `SAMW_FIELD_RATE_LIMIT_PER_MIN` | Radar layer fields (`/api/field`) per client per minute (`60`, burst 120). |
+| `SAMW_POLLEN_RATE_LIMIT_PER_HOUR` | `/api/pollen` per client per hour (`30`): each new place is a billed Google lookup. |
+| `SAMW_SUBSCRIBE_RATE_LIMIT_PER_HOUR` | Push subscribes per client per hour (`30`). |
+| `SAMW_MAX_SUBSCRIPTIONS` | The most push subscriptions kept (`500`); new ones get `503` past it. |
+| `SAMW_VAPID_SUBJECT` | The push contact sent to browser push services: `mailto:you@example.com` or an `https://` URL (default: the project's GitHub URL). Apple refuses `@localhost` addresses. |
+| `SAMW_WEEWX_URL` | Your weather station, the preferred current-conditions source near it. |
+| `SAMW_WEEWX_LAT`, `SAMW_WEEWX_LON` | Where the station is. **Required** for the station to be used: without them the server can't tell which places it describes, so it never uses it. |
+| `SAMW_WEEWX_RADIUS_KM` | Places within this distance of the station get its readings (`8`, the phone app's default). |
 | `SAMW_PUBLIC_URL` | The address people use; shown in the start-up log. |
 | `SAMW_OWM_KEY` | OpenWeatherMap: the fallback source outside NWS coverage. |
 | `SAMW_AIRNOW_KEY` | EPA AirNow: preferred over the CAMS model for air quality. |

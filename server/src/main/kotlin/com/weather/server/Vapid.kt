@@ -29,18 +29,18 @@ class VapidKeys private constructor(
 ) {
     /**
      * A VAPID assertion for one push service: header `{alg,typ}`, claims `{aud, sub, exp}` with
-     * `aud` the endpoint's origin, `sub` the contact mailto and `exp` twelve hours out, signed
+     * `aud` the endpoint's origin, `sub` the operator contact ([subject], SAMW_VAPID_SUBJECT) and `exp` twelve hours out, signed
      * ES256. The JVM's SHA256withECDSA emits a DER sequence; JWS wants the fixed-width raw
      * `r||s`, so the signature is converted by [derToRawSignature].
      */
-    fun jwtFor(endpoint: String, now: Instant = Instant.now()): String {
+    fun jwtFor(endpoint: String, now: Instant = Instant.now(), subject: String = SUBJECT): String {
         val aud = endpointOrigin(endpoint) ?: throw IllegalStateException("Push endpoint has no readable origin")
         val header = encodeUrl(BASE64_URL_JSON_HEADER)
         val claims = encodeUrl(
             buildString {
                 append("{\"aud\":").append(jsonString(aud))
                 append(",\"exp\":").append(now.epochSecond + JWT_LIFETIME_SECONDS)
-                append(",\"sub\":").append(jsonString(SUBJECT))
+                append(",\"sub\":").append(jsonString(subject))
                 append('}')
             }.toByteArray(),
         )
@@ -55,7 +55,8 @@ class VapidKeys private constructor(
 
     companion object {
         const val JWT_LIFETIME_SECONDS = 12L * 3_600
-        const val SUBJECT = "mailto:samw@localhost"
+        /** The default contact; Apple's push service refuses `mailto:` addresses at localhost. */
+        const val SUBJECT = ServerConfig.DEFAULT_VAPID_SUBJECT
         private val BASE64_URL_JSON_HEADER = """{"alg":"ES256","typ":"JWT"}""".toByteArray()
         private val log = LoggerFactory.getLogger("samw")
 

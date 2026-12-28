@@ -64,8 +64,10 @@ data class Subscription(
     val queue: MutableList<QueuedEvent> = mutableListOf(),
     val dedup: MutableList<String> = mutableListOf(),
     val createdAt: String,
-    /** Failed-push pokes retry at most [PushScheduler.MAX_PUSH_RETRIES] more ticks, then drop. */
+    /** Failed-push pokes retry at most [MAX_PUSH_RETRIES] more ticks, then drop. */
     val retryCount: Int = 0,
+    /** The place-local date (yyyy-MM-dd) the last "tonight" event was queued: one a day, across restarts. */
+    val tonightSentOn: String? = null,
 ) {
     internal fun deepCopy(): Subscription = copy(
         prefs = prefs.copy(),
@@ -75,7 +77,7 @@ data class Subscription(
 }
 
 /** The whole store, held in RAM and rewritten atomically after every mutation. */
-class Subscriptions(private val dataDir: File) {
+class Subscriptions(private val dataDir: File, private val maxItems: Int = DEFAULT_MAX_ITEMS) {
     val file = File(dataDir, "subscriptions.json")
     private val lock = Any()
     private var items: MutableList<Subscription> = load()
@@ -98,6 +100,10 @@ class Subscriptions(private val dataDir: File) {
     fun subscribe(endpoint: String, p256dh: String, auth: String, name: String?, place: PushPlace, prefs: PushPrefs): String =
         synchronized(lock) {
             val existing = items.indexOfFirst { it.endpoint == endpoint }
+            // A returning browser may always update itself; a new one only while there's room.
+            if (existing < 0 && items.size >= maxItems) {
+                throw ApiError.unavailable("subscriptions_full", "This server isn't taking more push subscriptions right now.")
+            }
             val previous = existing.takeIf { it >= 0 }?.let { items[it] }
             val sub = Subscription(
                 token = previous?.token ?: newToken(),
@@ -110,6 +116,7 @@ class Subscriptions(private val dataDir: File) {
                 queue = previous?.queue ?: mutableListOf(),
                 dedup = previous?.dedup ?: mutableListOf(),
                 createdAt = previous?.createdAt ?: Instant.now().toString(),
+                tonightSentOn = previous?.tonightSentOn,
                 retryCount = 0, // fresh keys: any earlier push trouble starts over
             )
             if (existing >= 0) items[existing] = sub else items += sub
@@ -136,6 +143,7 @@ class Subscriptions(private val dataDir: File) {
         sub.copy(
             queue = (sub.queue + events).takeLast(QUEUE_MAX).toMutableList(),
             dedup = (sub.dedup + dedupKeys).takeLast(DEDUP_MAX).toMutableList(),
+            tonightSentOn = events.lastOrNull { it.kind == "tonight" }?.threadId?.removePrefix(TONIGHT_PREFIX) ?: sub.tonightSentOn,
         )
     }
 
@@ -179,8 +187,9 @@ class Subscriptions(private val dataDir: File) {
     private fun saveLocked() = writeAtomically(file, LenientJson.encodeToString(ListSerializer(Subscription.serializer()), items))
 
     private companion object {
+        const val DEFAULT_MAX_ITEMS = 500
         const val QUEUE_MAX = 24
-        const val DEDUP_MAX = 64
+        const val DEDUP_MAX = 128
         const val PENDING_MAX_ITEMS = 12
         const val PENDING_MAX_AGE_SECONDS = 12L * 3_600
         const val QUEUE_PRUNE_AGE_SECONDS = 48L * 3_600

@@ -30,6 +30,14 @@ on:
 permissions:
   contents: read
 
+# A newer push cancels an older push run still waiting for (or holding) a Mac: GitHub's macOS
+# queue is short, and the Release workflow needs one too. A run that release.yml calls (it passes
+# inputs.ref) gets its own group and is never cancelled; neither are manual runs. Inside a called
+# workflow github.event_name is the caller's event (a tag push is "push"), hence inputs.ref.
+concurrency:
+  group: ios-${{ inputs.ref && 'release' || github.event_name }}-${{ inputs.ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' && !inputs.ref }}
+
 jobs:
   ipa:
     runs-on: macos-26

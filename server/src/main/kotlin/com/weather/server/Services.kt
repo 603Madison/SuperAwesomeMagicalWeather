@@ -3,7 +3,11 @@ package com.weather.server
 import java.util.Properties
 
 /** Everything the server is made of, built once at start-up: config, the upstream client, the caches. */
-class Services(val config: ServerConfig) : AutoCloseable {
+class Services(
+    val config: ServerConfig,
+    /** Where push pokes may go ([PushEndpoints]); tests widen it to reach a local stand-in. */
+    val pushEndpointAllowed: (String) -> Boolean = PushEndpoints::isAllowed,
+) : AutoCloseable {
     val upstream = Upstream(config.upstreamTimeoutMs)
 
     /** All server-side caching lives here: nothing about visitors is persisted (docs/server-api.md). */
@@ -16,7 +20,15 @@ class Services(val config: ServerConfig) : AutoCloseable {
      * subscriptions, in $SAMW_DATA_DIR/subscriptions.json. Built lazily so a server nobody ever
      * subscribed to — and every test — writes nothing to disk.
      */
-    val subscriptions: Subscriptions by lazy { Subscriptions(config.dataDir) }
+    val subscriptions: Subscriptions by lazy { Subscriptions(config.dataDir, config.maxSubscriptions) }
+
+    /** Per-client request budgets (RateLimit.kt; in RAM only). */
+    val apiLimiter = RateLimiter.perMinute(config.rateLimitPerMin)
+    val fieldLimiter = RateLimiter(config.fieldRateLimitPerMin * 2.0, config.fieldRateLimitPerMin.toDouble())
+    val pollenLimiter = RateLimiter.perHour(config.pollenRateLimitPerHour)
+    val subscribeLimiter = RateLimiter.perHour(config.subscribeRateLimitPerHour)
+    /** POST /api/notify/test: about one a minute per subscription token. */
+    val testPushLimiter = RateLimiter(capacity = 1.0, perMinute = 1.0)
 
     /** The VAPID identity, generated once into $SAMW_DATA_DIR/vapid.json; lazy like the stores above. */
     val vapid: VapidKeys by lazy { VapidKeys.loadOrCreate(config.dataDir) }
@@ -40,6 +52,10 @@ object CacheTtl {
     const val FORECAST_MS = 10L * 60 * 1000
     const val CURRENT_MS = 10L * 60 * 1000
     const val ALERTS_MS = 5L * 60 * 1000
+    /** The IEM backup's answers: short, so weather.gov is asked again soon after it recovers. */
+    const val ALERTS_BACKUP_MS = 2L * 60 * 1000
+    /** An alert list older than this past expiry is never served: "no alerts" from hours ago is a lie. */
+    const val ALERTS_STALE_MAX_MS = 15L * 60 * 1000
     /** Utility outage counts (/api/outages): the maps refresh on their own minutes-scale cadence. */
     const val OUTAGES_MS = 5L * 60 * 1000
     const val NOWCAST_MS = 5L * 60 * 1000

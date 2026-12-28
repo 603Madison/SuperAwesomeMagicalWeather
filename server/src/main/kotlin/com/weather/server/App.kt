@@ -54,7 +54,8 @@ private val log = LoggerFactory.getLogger("samw")
 /** The server's web app: the API under /api, and the SPA everywhere else (docs/server-api.md). */
 fun Application.module(services: Services) {
     install(ContentNegotiation) { json(ApiJson) }
-    if (services.config.trustProxy) install(XForwardedHeaders)
+    // The proxy appends the address it saw; earlier X-Forwarded-For entries are the client's own claims.
+    if (services.config.trustProxy) install(XForwardedHeaders) { useLastProxy() }
     install(DefaultHeaders) {
         header("X-Content-Type-Options", "nosniff")
         header("Referrer-Policy", "same-origin")
@@ -64,12 +65,28 @@ fun Application.module(services: Services) {
         header(
             "Content-Security-Policy",
             "default-src 'self'; img-src 'self' data: https://mesonet.agron.iastate.edu https://basemap.nationalmap.gov https://nowcoast.noaa.gov; style-src 'self'; " +
-                "font-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'self'",
+                "font-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; object-src 'none'",
         )
     }
     // Reached over HTTPS (directly, or through a trusted proxy that says so): browsers keep to it.
     intercept(io.ktor.server.application.ApplicationCallPipeline.Plugins) {
         if (context.request.origin.scheme == "https") context.response.headers.append("Strict-Transport-Security", "max-age=31536000")
+    }
+    // Per-client budgets for the API (RateLimit.kt): a general one, and stricter ones for the
+    // radar's gridded fields and the billed pollen lookups. The healthcheck is never limited.
+    intercept(io.ktor.server.application.ApplicationCallPipeline.Plugins) {
+        val path = context.request.path()
+        if (!path.startsWith("/api/") || path == "/api/health") return@intercept
+        val client = clientKey(context)
+        val limiter = when {
+            !services.apiLimiter.tryAcquire(client) -> services.apiLimiter
+            path == "/api/field" && !services.fieldLimiter.tryAcquire(client) -> services.fieldLimiter
+            path == "/api/pollen" && !services.pollenLimiter.tryAcquire(client) -> services.pollenLimiter
+            else -> null
+        } ?: return@intercept
+        context.response.headers.append(io.ktor.http.HttpHeaders.RetryAfter, limiter.retryAfterSeconds(client).toString())
+        context.respond(HttpStatusCode.TooManyRequests, ErrorBody("rate_limited", "Too many requests from this address; try again shortly."))
+        finish()
     }
     install(CallLogging) {
         level = Level.INFO

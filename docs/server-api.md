@@ -24,7 +24,16 @@ Design choices that differ from SuperAwesomeMagicalMusic/Health, deliberately:
 
 - Base URL: same origin. API under `/api/*`. JSON only. Errors:
   `{"error": "<code>", "message": "<human sentence>"}` with a fitting status
-  (400 bad params, 404 `no_coverage`, 502 `upstream`, 504 `upstream_timeout`).
+  (400 bad params, 404 `no_coverage`, 429 `rate_limited`, 502 `upstream`, 504 `upstream_timeout`).
+- Rate limits: an in-memory token bucket per client address (an IPv6 address counts by its /64):
+  `SAMW_RATE_LIMIT_PER_MIN` requests a minute to `/api/` (default 300, also the burst; a page load
+  is ~15 calls), plus stricter budgets for `/api/field` (`SAMW_FIELD_RATE_LIMIT_PER_MIN`, 60 a
+  minute, burst 120) and `/api/pollen` (`SAMW_POLLEN_RATE_LIMIT_PER_HOUR`, 30 an hour). Past one:
+  `429 {"error":"rate_limited"}` with `Retry-After` seconds. `/api/health` is never limited. The
+  client address is the TCP peer, or with `SAMW_TRUST_PROXY` the entry the proxy appended to
+  `X-Forwarded-For` (the last one); nothing about it is stored.
+- Concurrent requests for the same uncached thing share one upstream call; the cache holds at
+  most 20,000 entries (expired first, then the oldest).
 - All timestamps: ISO-8601 local wall time **without** offset when tied to the place's time zone
   (e.g. `"2026-12-18T21:00"`) plus a `"timeZone": "America/Chicago"` field on envelope objects;
   absolute instants use full ISO-8601 with offset.
@@ -75,9 +84,13 @@ OpenWeatherMap used as fallback source).
 ### GET /api/current?lat=&lon=
 Latest station observation (`/stations/{id}/observations/latest`, first 5 stations tried, like
 `NwsParsers.parseObservation` + `JsonExt.quant`), falling back to the first hourly forecast period
-(the mobile "estimate"). With `SAMW_WEEWX_URL` set, the local station is tried first, and when it
-answers fresh JSON it wins — the same order as the mobile repo's `chooseCurrent` (WeeWX > fresh
-NWS observation > OWM > hourly estimate):
+(the mobile "estimate"). With `SAMW_WEEWX_URL` set **and** the station's location
+(`SAMW_WEEWX_LAT`/`SAMW_WEEWX_LON`), places within `SAMW_WEEWX_RADIUS_KM` (default 8, the mobile
+`WeeWxStation.DEFAULT_RADIUS_KM`) try the station first, and when it answers fresh JSON it wins —
+the same order as the mobile repo's `chooseCurrent` (WeeWX > fresh NWS observation > OWM > hourly
+estimate). Without a location the station is never used: the server can't tell which places it
+describes, and one backyard's readings must not answer for every place anyone looks up. The
+station's reading is cached once (2 min), whichever nearby place asked:
 → `{"source":"weewx"|"observation"|"hourly_estimate",...}` — `weewx` results carry the configured
 station name (`SAMW_WEEWX_NAME`, default "My WeeWX station") and the green-dot badge the app
 shows. Any WeeWX problem (timeout, bad credentials, stale beyond `SAMW_WEEWX_MAX_AGE_MIN`) falls
@@ -102,8 +115,9 @@ One call returning both, since NWS drives them from the same place:
   iceAccumulation, probabilityOfThunder), joined on `validTime` intervals like `GridData.kt`.
 - daily: `{forecast}` periods, night+day pairs merged into one entry.
 - `past` (optional): add `&past=N` (1..48) and the response gains a `past` array — the last N
-  complete hours before now, oldest first, from Open-Meteo's `past_days=2` hourly analysis
-  (`https://api.open-meteo.com/v1/forecast?...&past_days=1&forecast_days=1`). This powers the
+  complete hours before now, oldest first, from Open-Meteo's hourly analysis
+  (`https://api.open-meteo.com/v1/forecast?...&hourly=...,precipitation,snowfall,rain,showers,...&past_days=2&forecast_days=1`).
+  `rainMm` is Open-Meteo's `rain` + `showers` (liquid only), not precipitation minus snow. This powers the
   web storm-card's post-storm recap; it is model analysis (an estimate of what fell), not a
   station log — ACIS `/api/history` stays the source of truth for daily totals. Absent from
   responses without the param. Cached separately from the plain forecast.
@@ -133,10 +147,25 @@ for the place's time zone — keyless, already in the mobile app's API family.
 
 ### GET /api/alerts?lat=&lon=
 Proxies `https://api.weather.gov/alerts/active?point={lat},{lon}`, `messageType == "Actual"` only.
-→ `{"alerts":[{"id":"https://api.weather.gov/alerts/urn:weather:alert:...","event":"Winter Storm Warning",
+→ `{"source":"nws","alerts":[{"id":"https://api.weather.gov/alerts/urn:weather:alert:...","event":"Winter Storm Warning",
 "headline":"...","description":"...","instruction":"...","severity":"Severe","urgency":"Expected",
 "certainty":"Likely","sent":"...","effective":"...","onset":"...","expires":"...","ends":null,
 "areaDesc":"...","senderName":"NWS Peachtree City","geometry":{GeoJSON polygon}}]}`
+
+**Backup source.** When weather.gov fails on its side (5xx, timeout, connection trouble, an
+unreadable answer — not a 4xx, which stays 404 `no_coverage`), the Iowa Environmental Mesonet's
+copy of the NWS VTEC events answers instead, and `source` is `"iem"`:
+`https://mesonet.agron.iastate.edu/json/vtec_events_bypoint.php?lat=&lon=&sdate=<today−3 d>&edate=<today+2 d>`
+(UTC dates). Only events whose `expire` is still ahead are kept (a cancelled or upgraded event
+comes back already expired), one per event (wfo + phenomena + significance + event id; the feed
+repeats an event per zone, gathered into `areaDesc`). Mapping: `id` `"iem:GYX.HW.W.3"`, `event`
+the IEM name ("High Wind Warning"; W/A/Y/S = warning/watch/advisory/statement), `onset`/`effective`/`sent`
+= `issue`, `ends`/`expires` = `expire`, `senderName` `"NWS GYX"`, `severity`/`urgency`/`certainty`/
+`instruction`/`geometry` null, and a `description` saying it's IEM's copy because weather.gov isn't
+answering, with the full-text link (`https://mesonet.agron.iastate.edu` + the feed's relative
+`/vtec/...` path; anything else is dropped). IEM answers are cached 2 min, so weather.gov is
+asked again soon. When both fail the answer is the error (502/504) — never an empty list; a stale
+list is served only within 15 min of its expiry.
 The SPA colors by `event` class exactly like `AlertsScreen.kt`: warning `#D32F2F`, watch `#EF6C00`,
 advisory `#E0A800`, statement `#1E88E5`, other `#607D8B`.
 
@@ -188,16 +217,20 @@ power in your town"). No official keyless API exists, so the server reads the sa
 the utility's own map polls — today Eversource's stats servlet (`https://in.eversource.com/PowerPortalRestServlet/getStats?format=json`,
 override with `SAMW_EVERSOURCE_OUTAGES_URL`), fetched with browser-like headers. The parser is
 schema-tolerant (recursive name+count scan); any miss, block or non-territory place answers
-`{"supported":false,"note":"..."}` with a 200 — the UI simply drops the row.
+`{"supported":false,"note":"..."}` with a 200 — the UI simply drops the row. A `town` the feed
+doesn't list is `supported:false` too (with `nearby` filled), never the utility-wide total; when
+a region and its own sub-region both match, only the most specific counts.
 → `{"supported":true,"utility":"Eversource","town":"Barrington","customersOut":12,"customersTotal":9600,"percent":0.13,"regions":[{"name":"Barrington","customersOut":12,"customersTotal":9600}],"nearby":[{"name":"Portsmouth","customersOut":340,"customersTotal":41000}],"note":null,"fetchedAt":"2026-12-28T01:00:00Z"}`
-Cache 5 min per place+town.
+The feed is read once per 5 min for everybody (one cache entry; a failed read is retried after
+1 min); the town is picked out per request and never becomes part of a cache key.
 
 ### GET /api/pollen?lat=&lon=
 Only with `SAMW_POLLEN_KEY` (Google Pollen, header `X-Goog-Api-Key`):
 `https://pollen.googleapis.com/v1/forecast:lookup?location.latitude=%.2f&location.longitude=%.2f&days=5&languageCode=en&plantsDescription=false`.
 Without a key: `{"available":false}` (200 — the SPA hides pollen silently).
 → `{"available":true,"days":[{"date":"2026-12-18","types":[{"code":"TREE","displayName":"Tree","index":4.2,"category":"High"}...]}...], "treeIndex":4.2,"grassIndex":1.0,"weedIndex":0.5}`
-(daily max per type; `treeIndex` etc. today, null when absent). Cache 6 h.
+(daily max per type; `treeIndex` etc. today, null when absent). Cache 6 h per ~1 km cell: the
+place is rounded to 2 decimals for the cache key and the Google request.
 
 ### GET /api/radar/times — past frames, future cast & satellite
 Radar needs no server proxy for tiles (plain slippy PNGs the browser fetches itself), but the SPA
@@ -236,21 +269,43 @@ state in WorkManager).
 - `POST /api/notify/subscribe` `{"endpoint","p256dh","auth","name":null,"place":{"lat","lon",
   "name"},"prefs":{"warning":true,"watch":true,"advisory":false,"statement":false,
   "rainSoon":true,"tonight":false}}` → `201 {"token"}` (returned once; upsert by endpoint).
-  Body size capped at 4 KB; endpoint must be an https URL with a host the server can reach;
-  p256dh/auth are base64url of 65/16 bytes.
+  Body size capped at 4 KB; the endpoint must be an https URL on port 443 of a browser push
+  service — `fcm.googleapis.com`, `android.googleapis.com`, `updates.push.services.mozilla.com`,
+  `push.services.mozilla.com`, `web.push.apple.com` (or their subdomains), or
+  `*.notify.windows.com` — anything else is a 400, since the server POSTs to it.
+  p256dh/auth are base64url of 65/16 bytes. At most `SAMW_MAX_SUBSCRIPTIONS` (500) are kept: a new
+  endpoint past that gets `503 subscriptions_full` (a known endpoint can always update itself).
+  `SAMW_SUBSCRIBE_RATE_LIMIT_PER_HOUR` (30) subscribes per client address an hour, then 429.
 - `POST /api/notify/unsubscribe` `{"endpoint"}` → `204`. The endpoint is itself the secret.
+- `POST /api/notify/test`, header `X-SAMW-Push-Token: <token>`, empty body: queues
+  `{"kind":"test","title":"SuperAwesomeMagicalWeather: it works","body":"Notifications from this
+  server reach this browser.","url":"/today?lat=…&lon=…&name=…","threadId":"samw-test"}` for that
+  subscription and pokes its push endpoint. `202` sent (the push service took it); `401` unknown
+  token (or the push service says the subscription is gone); `429` more than about one a minute
+  per token (`Retry-After`); `502` the push service didn't take it.
 - `GET /api/notify/pending`, header `X-SAMW-Push-Token: <token>` → `{"items":[{"id","kind":
-  "alert"|"rain"|"tonight","title","body","url","time","threadId"}]}` — the subscription's unread
+  "alert"|"rain"|"tonight"|"test","title","body","url","time","threadId"}]}` — the subscription's unread
   queue (≤12 items, ≤12 h old; fetching marks them read). `alert` items carry NWS text; `rain` and
   `tonight` carry only the trigger (the app composes their wording from live data, reusing its
-  own headline/tonight logic, so text never disagrees with the page).
+  own headline/tonight logic, so text never disagrees with the page). Every item's `url` is the
+  subscription's place, `/today?lat=<4 decimals>&lon=<4 decimals>&name=<percent-encoded>` (no
+  `name` when the place has none), which the service worker reads to compose rain/tonight text.
 - Scheduler, every 5 min: for each distinct rounded place, active alerts (shared cache) matched
   against each subscription's category prefs, and `rainSoon` from the nowcast endpoint (≥0.1 mm
-  in the next 30 min, once per hour block). `tonight` fires at 19:15 place-local when enabled.
-  Events dedup by (subscription, kind, threadId-or-day). Each queued event triggers one VAPID
+  in the next 30 min, once per hour block). `tonight` fires on the first tick at or after 19:15
+  place-local (until 23:00) that hasn't sent that day; the date is stored with the subscription,
+  so a restart doesn't send it twice. A failed alert check (both sources down) plans nothing — it
+  is never read as "no alerts". Alerts dedup by their VTEC event (office, phenomenon,
+  significance, number) when they have one, so a switch between weather.gov and the IEM backup,
+  or weather.gov's routine updates of an event, doesn't notify twice; otherwise by id. Other
+  events dedup by (subscription, kind, threadId-or-day). At most 100 places are checked per tick
+  (the window rotates past that). Pokes go only to allowlisted push services (above); a stored
+  subscription from before the allowlist that isn't on it is dropped. Each queued event triggers one VAPID
   POST to the push endpoint with an empty body — a poke; the service worker does the fetch.
   Push 404/410 removes the subscription; other failures retry at most 2 more ticks. No upstream
-  calls beyond the cached ones.
+  calls beyond the cached ones. The VAPID `sub` claim is `SAMW_VAPID_SUBJECT` (a `mailto:` or
+  `https:` URL; default `https://github.com/603Madison/SuperAwesomeMagicalWeather` — Apple's push
+  service rejects `mailto:` addresses at `localhost`).
 
 ### GET /api/field — gridded weather layers (windy-style)
 Serves coarse scalar fields for the radar page's optional overlays. Backed by
@@ -259,8 +314,10 @@ keyless API family the nowcast already uses); the server samples a lattice over 
 bounding box and returns it row-major from the northern edge.
 
 Params: `var` one of `wind`, `gusts`, `temp`, `rh`, `pressure`, `clouds`;
-`bbox=minLon,minLat,maxLon,maxLat` (must be within ±60° lon of real data range; lat clamped
--89..89); `hoursAhead` 0..120 (default 0 — which forecast hour to read); `res` grid width 8..24
+`bbox=minLon,minLat,maxLon,maxLat` (finite, within lon ±180 / lat ±90, min < max, at most 60°
+wide — otherwise 400; the server widens it outward to the quarter-degree grid, samples that box and
+answers with it in `bbox`, so requests sharing a cache entry all get the box that was sampled);
+`hoursAhead` 0..120 (default 0 — which forecast hour to read); `res` grid width 8..24
 (default 18; the lattice is res × round(res·latSpan/lonSpan·aspect-corrected), ≤400 points).
 
 → `{"var":"wind","units":"km/h","nx":18,"ny":12,"bbox":[-72.5,41.2,-70.6,43.4],
@@ -280,10 +337,16 @@ Params: `var` one of `wind`, `gusts`, `temp`, `rh`, `pressure`, `clouds`;
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `SAMW_DATA_DIR` | `/data` | Reserved for future state (cache dir, logs); nothing persistent today |
+| `SAMW_DATA_DIR` | `/data` | The push identity (`vapid.json`) and subscriptions (`subscriptions.json`); nothing else is persisted |
 | `SAMW_HOST` | `0.0.0.0` | Bind address |
 | `SAMW_PORT` | `8080` | HTTP port |
-| `SAMW_TRUST_PROXY` | unset | Honor `X-Forwarded-*` behind a reverse proxy |
+| `SAMW_TRUST_PROXY` | unset | Honor `X-Forwarded-*` behind a reverse proxy (client address for rate limits = the last `X-Forwarded-For` entry; HSTS from the forwarded scheme). Leave unset when the server is reachable directly |
+| `SAMW_RATE_LIMIT_PER_MIN` | `300` | `/api/` requests per client a minute (also the burst); `0` = off |
+| `SAMW_FIELD_RATE_LIMIT_PER_MIN` | `60` | `/api/field` per client a minute (burst twice that); `0` = off |
+| `SAMW_POLLEN_RATE_LIMIT_PER_HOUR` | `30` | `/api/pollen` per client an hour; `0` = off |
+| `SAMW_SUBSCRIBE_RATE_LIMIT_PER_HOUR` | `30` | `POST /api/notify/subscribe` per client an hour; `0` = off |
+| `SAMW_MAX_SUBSCRIPTIONS` | `500` | Push subscriptions kept at most |
+| `SAMW_VAPID_SUBJECT` | `https://github.com/603Madison/SuperAwesomeMagicalWeather` | VAPID contact (`mailto:` with a real domain, or `https:`); invalid values fall back to the default |
 | `SAMW_PUBLIC_URL` | unset | Shown in logs at startup |
 | `SAMW_OWM_KEY` | unset | OpenWeatherMap key → fallback source outside NWS coverage (mobile parity) |
 | `SAMW_AIRNOW_KEY` | unset | AirNow API key → preferred air-quality source |
@@ -294,13 +357,15 @@ Params: `var` one of `wind`, `gusts`, `temp`, `rh`, `pressure`, `clouds`;
 | `SAMW_WEEWX_USER`, `SAMW_WEEWX_SECRET`, `SAMW_WEEWX_HEADER` | unset | Credentials, and the header name for `header` auth |
 | `SAMW_WEEWX_NAME` | `My WeeWX station` | Station label shown in the source badge and footer |
 | `SAMW_WEEWX_MAX_AGE_MIN` | `30` | Freshness limit before the station is ignored (like the mobile check) |
+| `SAMW_WEEWX_LAT`, `SAMW_WEEWX_LON` | unset | The station's location. Required for the station to be used at all |
+| `SAMW_WEEWX_RADIUS_KM` | `8` | Places within this distance of the station get its readings |
 | `SAMW_UPSTREAM_TIMEOUT_MS` | `10000` | Per-upstream-call timeout (mobile's OkHttp runs the same 10 s) |
 | `SAMW_JAVA_OPTS` | `-XX:MaxRAMPercentage=75 -XX:+UseSerialGC` | Container JVM flags |
 
 ## CSP
 
 `default-src 'self'; img-src 'self' data: https://mesonet.agron.iastate.edu https://basemap.nationalmap.gov https://nowcoast.noaa.gov; style-src 'self';
-font-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'self'` — the only external
+font-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; object-src 'none'` — the only external
 assets are the radar layers: the IEM reflectivity tiles, the USGS National Map basemap under them
 (the desktop app's own basemap source), and the nowCOAST GOES satellite underlay (the mobile
 `radar/Radar.kt` WMS template, latest scan, visible by day and longwave infrared at night).
