@@ -202,7 +202,7 @@ object OpenMeteo {
     suspend fun pastHours(upstream: Upstream, lat: Double, lon: Double, zone: ZoneId, hours: Int): List<PastHour> {
         val url = "$OPEN_METEO_BASE/v1/forecast?latitude=${"%.4f".format(Locale.ROOT, lat)}" +
             "&longitude=${"%.4f".format(Locale.ROOT, lon)}" +
-            "&hourly=temperature_2m,precipitation,snowfall,rain,wind_speed_10m,wind_gusts_10m," +
+            "&hourly=temperature_2m,precipitation,snowfall,rain,showers,wind_speed_10m,wind_gusts_10m," +
             "wind_direction_10m,relative_humidity_2m,cloud_cover,weather_code" +
             "&past_days=2&forecast_days=1&timezone=${URLEncoder.encode(zone.id, "UTF-8")}&wind_speed_unit=kmh"
         // Wall strings in the place's own zone, same format Open-Meteo's timezone= returns.
@@ -216,7 +216,7 @@ object OpenMeteo {
         fun strs(key: String) = hourly.arr(key).orEmpty().map { (it as? JsonPrimitive)?.content }
         fun nums(key: String) = hourly.arr(key).orEmpty().map { (it as? JsonPrimitive)?.doubleOrNull }
         val times = strs("time"); val temps = nums("temperature_2m"); val precip = nums("precipitation")
-        val snow = nums("snowfall"); val wind = nums("wind_speed_10m"); val gust = nums("wind_gusts_10m")
+        val snow = nums("snowfall"); val rain = nums("rain"); val showers = nums("showers"); val wind = nums("wind_speed_10m"); val gust = nums("wind_gusts_10m")
         val dir = nums("wind_direction_10m"); val hum = nums("relative_humidity_2m")
         val cloud = nums("cloud_cover"); val codes = nums("weather_code")
         val rows = times.indices.mapNotNull { i ->
@@ -227,7 +227,10 @@ object OpenMeteo {
                 temperatureC = temps.getOrNull(i),
                 precipMm = precip.getOrNull(i),
                 snowCm = snow.getOrNull(i),
-                rainMm = precip.getOrNull(i)?.let { p -> (p - (snow.getOrNull(i) ?: 0.0) / 10.0).coerceAtLeast(0.0) },
+                // Open-Meteo's own liquid split: large-scale rain plus convective showers. (Total
+                // precipitation minus snowfall/10 overstated rain, since snow's water equivalent
+                // isn't a tenth of its depth.) Null only when the model sent neither.
+                rainMm = rainOf(rain.getOrNull(i), showers.getOrNull(i)),
                 windSpeedKph = wind.getOrNull(i),
                 windGustKph = gust.getOrNull(i),
                 windDirection = dir.getOrNull(i)?.let { Math.round(it).toInt() },
@@ -238,6 +241,9 @@ object OpenMeteo {
         }
         return rows.takeLast(hours.coerceIn(1, 72))
     }
+
+    private fun rainOf(rain: Double?, showers: Double?): Double? =
+        if (rain == null && showers == null) null else (rain ?: 0.0) + (showers ?: 0.0)
 
     /** WMO 4679 codes → the contract's condition slugs (the few that matter for a recap). */
     internal fun wmoCondition(code: Int?): String = when (code) {

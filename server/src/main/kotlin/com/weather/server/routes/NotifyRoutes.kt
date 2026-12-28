@@ -3,7 +3,15 @@ package com.weather.server.routes
 import com.weather.server.ApiError
 import com.weather.server.LenientJson
 import com.weather.server.PushPlace
+import com.weather.server.PokeResult
+import com.weather.server.PushEndpoints
+import com.weather.server.QueuedEvent
+import com.weather.server.newId
+import com.weather.server.placeLink
+import com.weather.server.pokeSubscription
+import java.time.Instant
 import com.weather.server.PushPrefs
+import com.weather.server.clientKey
 import com.weather.server.Services
 import com.weather.server.asObj
 import com.weather.server.bool
@@ -40,9 +48,12 @@ fun Route.notifyRoutes(services: Services) {
         val place = body.obj("place") ?: throw ApiError.badRequest("A subscription needs the place it watches.")
         val lat = place.dbl("lat")?.takeIf { it in -90.0..90.0 } ?: throw ApiError.badRequest("The subscription place needs a valid latitude.")
         val lon = place.dbl("lon")?.takeIf { it in -180.0..180.0 } ?: throw ApiError.badRequest("The subscription place needs a valid longitude.")
-        requireHttpsEndpoint(endpoint)
+        requirePushServiceEndpoint(endpoint)
         requireRawKey(p256dh, 65, "p256dh")
         requireRawKey(auth, 16, "auth")
+        // Per-address budget for new subscriptions (re-subscribing is what a browser does on every
+        // settings change, so it's generous); the store itself refuses past its cap.
+        if (!services.subscribeLimiter.tryAcquire(clientKey(call))) throw ApiError.tooManyRequests()
         val prefs = body.obj("prefs")
         val token = services.subscriptions.subscribe(
             endpoint = endpoint,
@@ -70,6 +81,38 @@ fun Route.notifyRoutes(services: Services) {
         val endpoint = body?.str("endpoint")
         if (!endpoint.isNullOrBlank()) services.subscriptions.removeByEndpoint(endpoint)
         call.respond(HttpStatusCode.NoContent)
+    }
+
+    post("/api/notify/test") {
+        // The settings page's "send a test": one queued item and one poke, about once a minute.
+        val token = call.request.headers[PendingTokenHeader]?.trim()?.takeIf { TOKEN_SHAPE.matches(it) }
+            ?: throw ApiError.unauthorized("Send your push token in the $PendingTokenHeader header.")
+        val sub = services.subscriptions.findByToken(token)
+            ?: throw ApiError.unauthorized("This subscription is unknown.")
+        if (!services.testPushLimiter.tryAcquire(token)) {
+            call.response.headers.append(HttpHeaders.RetryAfter, services.testPushLimiter.retryAfterSeconds(token).toString())
+            throw ApiError.tooManyRequests("One test notification a minute, please.")
+        }
+        if (!services.pushEndpointAllowed(sub.endpoint)) {
+            // Stored before the push-service allowlist: dropped, as the scheduler would.
+            services.subscriptions.removeByToken(sub.token)
+            throw ApiError.unauthorized("This subscription is unknown.")
+        }
+        val event = QueuedEvent(
+            id = newId("x"),
+            kind = "test",
+            title = "SuperAwesomeMagicalWeather: it works",
+            body = "Notifications from this server reach this browser.",
+            url = placeLink(sub.place),
+            time = Instant.now().toString(),
+            threadId = "samw-test",
+        )
+        services.subscriptions.appendEvents(sub.token, listOf(event), emptyList())
+        when (pokeSubscription(services, services.vapid, sub)) {
+            PokeResult.SENT -> call.respond(HttpStatusCode.Accepted)
+            PokeResult.GONE -> throw ApiError.unauthorized("The browser's push service no longer knows this subscription.")
+            PokeResult.FAILED -> throw ApiError.upstream("The browser's push service didn't take the notification; try again later.")
+        }
     }
 
     get("/api/notify/pending") {
@@ -117,11 +160,10 @@ private fun smallJsonBody(raw: String): kotlinx.serialization.json.JsonObject =
     runCatching { LenientJson.parseToJsonElement(raw).asObj() }.getOrNull()
         ?: throw ApiError.badRequest("The subscription body must be a JSON object.")
 
-private fun requireHttpsEndpoint(endpoint: String) {
+private fun requirePushServiceEndpoint(endpoint: String) {
     if (endpoint.length > 2_048) throw ApiError.badRequest("The push endpoint is too long.")
-    val uri = runCatching { java.net.URI(endpoint) }.getOrNull()
-    if (uri == null || !uri.isAbsolute || uri.scheme?.lowercase() != "https" || uri.host.isNullOrBlank()) {
-        throw ApiError.badRequest("The push endpoint must be an absolute https URL with a host.")
+    if (!PushEndpoints.isAllowed(endpoint)) {
+        throw ApiError.badRequest("The push endpoint must be an https URL on a browser push service.")
     }
 }
 

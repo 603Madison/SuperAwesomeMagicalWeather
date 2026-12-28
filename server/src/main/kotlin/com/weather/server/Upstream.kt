@@ -14,7 +14,11 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.charset
 import io.ktor.http.contentType
 import io.ktor.utils.io.readAvailable
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import java.io.InterruptedIOException
@@ -188,11 +192,20 @@ val LenientJson = Json {
  * The in-RAM TTL cache, keyed by strings (rounded lat/lon, like GeoPoint.nwsKey()): the
  * server-side mirror of the mobile app's refresh throttles. Nothing about visitors is kept
  * anywhere else — restart the container and it's all rebuilt from the upstreams.
+ *
+ * Concurrent misses on one key share a single load (the first caller loads, the rest wait for its
+ * answer), so a burst of visitors to a new place costs one upstream call, not one each. The map
+ * is bounded at [maxEntries]: expired entries go first, then the oldest-stored ones.
  */
-class TtlCache(private val now: () -> Long = System::currentTimeMillis) {
-    private class Entry(val value: Any, val expiresAt: Long)
+class TtlCache(
+    private val maxEntries: Int = MAX_ENTRIES,
+    private val now: () -> Long = System::currentTimeMillis,
+) {
+    private class Entry(val value: Any, val expiresAt: Long, val storedAt: Long)
 
     private val map = ConcurrentHashMap<String, Entry>()
+    private val inFlight = ConcurrentHashMap<String, CompletableDeferred<Any>>()
+    private val evictLock = Any()
 
     /** Returns the cached value for [key], or loads it once and caches it for [ttlMillis].
      *  If the load fails and a not-too-old expired value exists, that is served instead —
@@ -200,17 +213,50 @@ class TtlCache(private val now: () -> Long = System::currentTimeMillis) {
      *  we had good data minutes ago (the mobile app likewise keeps showing its last snapshot).
      *  A never-cached key still surfaces the failure. Upstream 4xx answers are cacheable too:
      *  NWS 404s on gridpoint/observation URLs are known to flicker. */
-    suspend fun <T : Any> getOrLoad(key: String, ttlMillis: Long, load: suspend () -> T): T {
-        peek<T>(key)?.let { return it }
-        val value = try {
-            load()
-        } catch (e: Exception) {
-            staleWithin<T>(key, STALE_MAX_MILLIS)?.let { return it }
-            throw e
+    suspend fun <T : Any> getOrLoad(key: String, ttlMillis: Long, load: suspend () -> T): T =
+        getOrLoad(key, { _: T -> ttlMillis }, STALE_MAX_MILLIS, load)
+
+    /** As above, with the lifetime chosen from the loaded value and a per-key stale limit. */
+    suspend fun <T : Any> getOrLoad(key: String, ttlFor: (T) -> Long, staleMaxMillis: Long, load: suspend () -> T): T {
+        while (true) {
+            peek<T>(key)?.let { return it }
+            val mine = CompletableDeferred<Any>()
+            val running = inFlight.putIfAbsent(key, mine)
+            if (running != null) {
+                try {
+                    @Suppress("UNCHECKED_CAST")
+                    return running.await() as T
+                } catch (e: CancellationException) {
+                    // The loader's caller went away (a closed tab): if we're still wanted, load ourselves.
+                    currentCoroutineContext().ensureActive()
+                    continue
+                }
+            }
+            try {
+                // A load may have finished between our peek and claiming the key.
+                peek<T>(key)?.let { mine.complete(it); return it }
+                val value = try {
+                    load()
+                } catch (e: CancellationException) {
+                    mine.cancel(e)
+                    throw e
+                } catch (e: Exception) {
+                    val stale = staleWithin<T>(key, staleMaxMillis)
+                    if (stale != null) {
+                        mine.complete(stale)
+                        return stale
+                    }
+                    mine.completeExceptionally(e)
+                    throw e
+                }
+                put(key, value, ttlFor(value))
+                mine.complete(value)
+                return value
+            } finally {
+                if (!mine.isCompleted) mine.cancel()
+                inFlight.remove(key, mine)
+            }
         }
-        if (map.size > SWEEP_AT) sweep()
-        map[key] = Entry(value, now() + ttlMillis)
-        return value
     }
 
     fun <T : Any> peek(key: String): T? {
@@ -230,27 +276,40 @@ class TtlCache(private val now: () -> Long = System::currentTimeMillis) {
         val entry = map[key] ?: return null
         val agePastExpiry = now() - entry.expiresAt
         if (agePastExpiry > maxAgeMillis) {
-            map.remove(key, entry) // fully retired: bounded, peek no longer evicts so this must
+            if (agePastExpiry > STALE_MAX_MILLIS) map.remove(key, entry) // fully retired
             return null
         }
         return entry.value as T
     }
 
-    /** Store a value directly: how the tests drive cached routes without touching the network. */
+    /** Store a value directly (also how the tests drive cached routes without the network). */
     fun put(key: String, value: Any, ttlMillis: Long) {
-        map[key] = Entry(value, now() + ttlMillis)
+        val t = now()
+        if (map.size >= maxEntries && !map.containsKey(key)) makeRoom()
+        map[key] = Entry(value, t + ttlMillis, t)
     }
 
-    /** Drops expired entries; the cache is bounded only by distinct places people look up. */
+    /** Drops expired entries. */
     fun sweep() {
         val t = now()
         map.entries.removeAll { it.value.expiresAt <= t }
     }
 
+    /** Expired entries first; if the cache is still full, the oldest-stored tenth goes too. */
+    private fun makeRoom(): Unit = synchronized(evictLock) {
+        if (map.size < maxEntries) return
+        sweep()
+        if (map.size < maxEntries * 9 / 10) return
+        val target = maxEntries * 9 / 10
+        map.entries.sortedBy { it.value.storedAt }
+            .take((map.size - target).coerceAtLeast(1))
+            .forEach { map.remove(it.key, it.value) }
+    }
+
     val size: Int get() = map.size
 
     private companion object {
-        const val SWEEP_AT = 20_000
+        const val MAX_ENTRIES = 20_000
         /** How long past expiry an upstream failure may still be answered from the cache. */
         const val STALE_MAX_MILLIS = 24L * 3_600_000
     }

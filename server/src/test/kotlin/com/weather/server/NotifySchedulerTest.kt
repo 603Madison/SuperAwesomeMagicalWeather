@@ -106,7 +106,7 @@ class NotifySchedulerTest {
     }
 
     @Test
-    fun tonightFiresInItsLocalWindowOncePerDay() {
+    fun tonightFiresOnTheFirstTickAtOrAfter1915OncePerDay() {
         val prefs = PushPrefs(tonight = true, rainSoon = false)
         val utc = ZoneId.of("UTC")
         fun at(h: Int, m: Int): Instant = Instant.parse("2026-12-19T${"%02d".format(h)}:${"%02d".format(m)}:00Z")
@@ -115,10 +115,17 @@ class NotifySchedulerTest {
         assertEquals(listOf("tonight"), events.map { it.kind })
         assertEquals("", events.single().title) // kind only, no text (contract)
         assertEquals("tonight-2026-12-19", keys.single())
-        // …19:21 is outside the five-minute window, 19:10 not yet, and the day never repeats.
-        assertTrue(planEvents(sub(prefs), null, null, utc, at(19, 21)).first.isEmpty())
+        // …a tick that lands later (ticks drift; the server restarted) still sends: no window to miss.
+        assertEquals(listOf("tonight"), planEvents(sub(prefs), null, null, utc, at(19, 21)).first.map { it.kind })
+        assertEquals(listOf("tonight"), planEvents(sub(prefs), null, null, utc, at(22, 40)).first.map { it.kind })
+        // 19:10 is too early, 23:00 too late, and the day never repeats (dedup key or stored date).
         assertTrue(planEvents(sub(prefs), null, null, utc, at(19, 10)).first.isEmpty())
+        assertTrue(planEvents(sub(prefs), null, null, utc, at(23, 0)).first.isEmpty())
         assertTrue(planEvents(sub(prefs, dedup = keys), null, null, utc, at(19, 17)).first.isEmpty())
+        val sentToday = sub(prefs).copy(tonightSentOn = "2026-12-19")
+        assertTrue(planEvents(sentToday, null, null, utc, at(20, 0)).first.isEmpty())
+        // The next day is a new day.
+        assertEquals(1, planEvents(sentToday, null, null, utc, at(19, 15).plusSeconds(86_400)).first.size)
         // Disabled preference: silence at 19:16 sharp.
         assertTrue(planEvents(sub(PushPrefs(tonight = false, rainSoon = false)), null, null, utc, at(19, 16)).first.isEmpty())
     }
@@ -126,7 +133,7 @@ class NotifySchedulerTest {
     @Test
     fun tickQueuesAlertsAndDropsAnUnreachableEndpointAfterTwoRetries() = runBlocking {
         val dir = Files.createTempDirectory("samw-tick").toFile().apply { deleteOnExit() }
-        val services = Services(ServerConfig(dataDir = dir, port = 0, upstreamTimeoutMs = 2_000))
+        val services = Services(ServerConfig(dataDir = dir, port = 0, upstreamTimeoutMs = 2_000), pushEndpointAllowed = { true })
         try {
             // https to the discard port: connection refused, instantly, and offline (no push is
             // ever sent anywhere real). The scheduling bookkeeping is what this drives.

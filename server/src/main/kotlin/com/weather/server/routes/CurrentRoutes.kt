@@ -6,7 +6,9 @@ import com.weather.server.Observed
 import com.weather.server.Params
 import com.weather.server.Services
 import com.weather.server.ApiError
+import com.weather.server.HttpStatusException
 import com.weather.server.Owm
+import com.weather.server.ServerConfig
 import com.weather.server.Solar
 import com.weather.server.WeeWx
 import com.weather.server.WeeWxReading
@@ -23,6 +25,11 @@ import java.time.Duration
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneId
+import kotlin.math.asin
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 @Serializable
 data class CurrentBody(
@@ -60,19 +67,41 @@ fun Route.currentRoutes(services: Services) {
         val lat = Params.lat(call.request.queryParameters["lat"])
         val lon = Params.lon(call.request.queryParameters["lon"])
         val key = Params.key(lat, lon)
-        val body = if (services.config.weewxUrl == null) {
-            services.cache.getOrLoad("current:$key", CacheTtl.CURRENT_MS) { buildNwsCurrent(services, lat, lon) }
-        } else {
+        val body = if (weewxCovers(services.config, lat, lon)) {
             buildCurrent(services, lat, lon, key)
+        } else {
+            services.cache.getOrLoad("current:$key", CacheTtl.CURRENT_MS) { buildNwsCurrent(services, lat, lon) }
         }
         call.respond(body)
     }
 }
 
+/**
+ * Whether the home station describes this place: it's configured, its location is set, and the
+ * place is within its radius (the mobile app's WeeWxStation.covers). With no location the
+ * station is never used: the server can't tell which places it describes, and one backyard's
+ * readings must not be served for every place anyone looks up.
+ */
+internal fun weewxCovers(config: ServerConfig, lat: Double, lon: Double): Boolean {
+    if (config.weewxUrl == null) return false
+    val sLat = config.weewxLat ?: return false
+    val sLon = config.weewxLon ?: return false
+    return distanceKm(sLat, sLon, lat, lon) <= config.weewxRadiusKm
+}
+
+/** Great-circle distance (haversine), as the mobile GeoPoint.distanceKm. */
+internal fun distanceKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+    val dLat = Math.toRadians(lat2 - lat1)
+    val dLon = Math.toRadians(lon2 - lon1)
+    val a = sin(dLat / 2).pow(2) + cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) * sin(dLon / 2).pow(2)
+    return 2 * 6_371.0 * asin(sqrt(a.coerceIn(0.0, 1.0)))
+}
+
+/** Current conditions for a place the station covers (callers check [weewxCovers] first). */
 internal suspend fun buildCurrent(services: Services, lat: Double, lon: Double, key: String): CurrentBody {
     // The home station rides its own 2-minute cache key (contract), and any failure of it is
     // invisible: debug log, then the NWS chain answers (mobile: a dead station never breaks the page).
-    val reading = weewxReading(services, lat, lon, key)
+    val reading = weewxReading(services, lat, lon)
     val base = try {
         services.cache.getOrLoad("current:$key", CacheTtl.CURRENT_MS) { buildNwsCurrent(services, lat, lon) }
     } catch (e: CancellationException) {
@@ -85,8 +114,9 @@ internal suspend fun buildCurrent(services: Services, lat: Double, lon: Double, 
 }
 
 /** The fresh WeeWX reading, or null (station absent, unhappy, or stale). Never throws. */
-private suspend fun weewxReading(services: Services, lat: Double, lon: Double, key: String): WeeWxReading? {
-    services.cache.peek<WeeWxReading>("weewx:$key")?.let { return it }
+private suspend fun weewxReading(services: Services, lat: Double, lon: Double): WeeWxReading? {
+    // One station, one reading: keyed by the station, not by the place asking.
+    services.cache.peek<WeeWxReading>(WEEWX_CACHE_KEY)?.let { return it }
     val reading = try {
         WeeWx.fetch(services.upstream, services.config, zoneProvider = { weewxZone(services, lat, lon) })
     } catch (e: CancellationException) {
@@ -95,9 +125,12 @@ private suspend fun weewxReading(services: Services, lat: Double, lon: Double, k
         log.debug("WeeWX station unusable, falling back to NWS: {}", e.message)
         return null
     }
-    services.cache.put("weewx:$key", reading, CacheTtl.WEEWX_MS)
+    services.cache.put(WEEWX_CACHE_KEY, reading, CacheTtl.WEEWX_MS)
     return reading
 }
+
+/** The station reading's cache key: the server has one station, so one entry. */
+internal const val WEEWX_CACHE_KEY = "weewx:station"
 
 /** realtime.txt stamps are station-local wall time: read in the place's zone, mobile's rule. */
 private suspend fun weewxZone(services: Services, lat: Double, lon: Double): ZoneId =
@@ -145,7 +178,7 @@ internal suspend fun buildNwsCurrent(services: Services, lat: Double, lon: Doubl
     val point = place.point
     if (point == null) {
         // Outside the NWS grid: OpenWeatherMap stands in when the server has a key (mobile parity).
-        val owm = services.config.owmKey?.let { runCatching { Owm.current(services.upstream, lat, lon, it) }.getOrNull() }
+        val owm = services.config.owmKey?.let { owmCurrent(services, lat, lon, it) }
             ?: throw ApiError.noCoverage("This place is outside the National Weather Service's grid.")
         return owm.toBody(source = "observation", timeZone = null)
     }
@@ -172,7 +205,7 @@ internal suspend fun buildNwsCurrent(services: Services, lat: Double, lon: Doubl
     val usable = best?.takeIf { it.temperatureC != null && it.isFresh(now, FRESH) }
     val owmKey = services.config.owmKey
     if (usable == null && owmKey != null) {
-        val owm = runCatching { Owm.current(services.upstream, lat, lon, owmKey) }.getOrNull()
+        val owm = owmCurrent(services, lat, lon, owmKey)
         if (owm != null) return owm.toBody("observation", zone.id)
     }
     // An older reading beats the estimate only while it's still reasonably recent (mobile's 6 h).
@@ -204,6 +237,21 @@ internal suspend fun buildNwsCurrent(services: Services, lat: Double, lon: Doubl
         isNight = !first.iconIsDay,
     )
 }
+
+/** The OpenWeatherMap fallback, null on failure; each new kind of failure is logged once at warn. */
+private suspend fun owmCurrent(services: Services, lat: Double, lon: Double, apiKey: String): Observed? =
+    try {
+        Owm.current(services.upstream, lat, lon, apiKey)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        val kind = (e as? HttpStatusException)?.let { "HTTP ${it.code}" } ?: e.javaClass.simpleName
+        if (owmFailuresLogged.add(kind)) log.warn("OpenWeatherMap fallback failed ({}): {}", kind, e.message)
+        else log.debug("OpenWeatherMap fallback failed again ({})", kind)
+        null
+    }
+
+private val owmFailuresLogged: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
 private val FRESH: Duration = Duration.ofHours(2)
 private val STALE: Duration = Duration.ofHours(6)
