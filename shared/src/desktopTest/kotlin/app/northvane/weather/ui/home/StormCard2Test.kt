@@ -254,9 +254,14 @@ class StormCard2Test {
 
     @Test
     fun hourlyTotalsWinWhenTheGridSpeaksLouder() {
-        // The max rule, not a replacement: hourly 30 mm beats a thinner daily entry (12 mm).
+        // The grid's own event total is the estimate whenever it says anything: 30 mm hourly
+        // over a thinner daily entry (12 mm)...
         val t = StormV2.totals(summary(listOf(totalsDay), rainMm = 30.0), listOf(totalsDaily(rainMm = 12.0)))
         assertEquals(30.0, t.rainMm, 1e-9)
+        // ...and over a fatter one (2026-12-28 review: max() made the "best estimate" an upper
+        // bound — whole 06:00–06:00 days, prose ranges at their top end).
+        val fat = StormV2.totals(summary(listOf(totalsDay), rainMm = 30.0), listOf(totalsDaily(rainMm = 50.8)))
+        assertEquals(30.0, fat.rainMm, 1e-9)
         // Snow the same: the silent scan takes the daily depth, the heavier scan keeps its number.
         val snow = StormV2.totals(summary(listOf(totalsDay), snowMm = 0.0), listOf(totalsDaily(rainMm = 19.05, snowMm = 76.2)))
         assertEquals(76.2, snow.snowMm, 1e-9)
