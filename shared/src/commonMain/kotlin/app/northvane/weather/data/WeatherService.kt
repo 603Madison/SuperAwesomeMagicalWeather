@@ -141,8 +141,9 @@ class WeatherService(
             history = history, pollen = pollen, airQuality = airQuality, uv = uv, aurora = aurora, smoke = smoke, water = water,
             skippedSections = fresh.skippedSections - throttled,
             sectionTimes = times,
-        )
+        ).keepingAlertsFrom(previous, now)
     }
+
 
     /**
      * Sections skipped by satellite settings keep their last downloaded data

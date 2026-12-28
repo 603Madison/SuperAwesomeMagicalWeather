@@ -1,5 +1,6 @@
 package app.northvane.wear
 
+import app.northvane.core.alerts.BackupAlerts
 import android.app.Application
 import app.northvane.core.eccc.EcccClient
 import app.northvane.core.model.SavedLocation
@@ -61,7 +62,8 @@ class WearContainer(app: Application) {
             owm = OwmClient(http), // never used without a key
             weewx = WeeWxClient(HttpClients.localServerClients(http)), // never used: no local stations on the watch
             pointCache = store.pointCache,
-            eccc = EcccClient(http),
+            eccc = EcccClient(http),            // weather.gov's alerts from the Iowa Environmental Mesonet when weather.gov isn't answering.
+            backupAlerts = BackupAlerts(http),
         )
     }
     val nowcast: NowcastClient by lazy { NowcastClient(http) }
@@ -75,6 +77,7 @@ class WearContainer(app: Application) {
         coroutineScope {
             val rain = if (withRain) async { attempt { nowcast.next(place.point) }.getOrNull() } else null
             val snapshot = repository.fetch(place, SourceConfig(), PLAN)
+                .keepingAlertsFrom(store.forecast(place.id)?.snapshot, kotlin.time.Clock.System.now())
             val steps = rain?.await()?.map(RainStep::of) ?: emptyList()
             WearForecast(snapshot, steps).also { store.saveForecast(it) }
         }

@@ -41,7 +41,14 @@ class AlertTracker(private val retention: Duration = Duration.ofDays(10)) {
             if (alert.category !in enabled && !alsoNotify(alert)) continue
             val key = key(locationId, alert)
             if (key in entries) continue
+            // The same event from the other source (weather.gov or its backup) was already notified:
+            // weather.gov's later updates of it still come through as updates, but the event itself isn't repeated.
+            val event = alert.vtec?.let { "$locationId|vtec:$it|${if (alert.viaBackup) "backup" else "nws"}" }
+            val other = alert.vtec?.let { "$locationId|vtec:$it|${if (alert.viaBackup) "nws" else "backup"}" }
+            val seenElsewhere = other != null && other in entries && (alert.viaBackup || event !in entries)
             entries[key] = now.toEpochMilli()
+            event?.let { entries[it] = now.toEpochMilli() }
+            if (seenElsewhere) continue
             val expired = (alert.ends ?: alert.expires)?.isBefore(now) == true
             if (expired) continue
             toNotify += AlertToNotify(locationId, alert, isUpdateOfNotified = alert.threadId in notifiedThreads)
