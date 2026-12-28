@@ -79,7 +79,14 @@ data class DailyEntry(
 )
 
 @Serializable
-data class ForecastBody(val timeZone: String, val hourly: List<HourlyEntry>, val daily: List<DailyEntry>)
+data class ForecastBody(
+    val timeZone: String,
+    val hourly: List<HourlyEntry>,
+    val daily: List<DailyEntry>,
+    /** Only when requested with ?past=N (the storm-recap mode): the last N hours before now,
+     * oldest first, Open-Meteo analysis — model estimates, not a station log. */
+    val past: List<com.weather.server.PastHour>? = null,
+)
 
 /**
  * GET /api/forecast — hourly and daily in one call, both driven from the same NWS grid point,
@@ -90,16 +97,21 @@ fun Route.forecastRoutes(services: Services) {
     get("/api/forecast") {
         val lat = Params.lat(call.request.queryParameters["lat"])
         val lon = Params.lon(call.request.queryParameters["lon"])
+        // ?past=N (1..48): append the recap series. Separate cache key so the plain forecast
+        // (the hot one) never waits on the extra upstream hop.
+        val past = (call.request.queryParameters["past"]?.toIntOrNull() ?: 0).coerceIn(0, 48)
         val key = Params.key(lat, lon)
         call.respond(
-            services.cache.getOrLoad("forecast:$key", CacheTtl.FORECAST_MS) { buildForecast(services, lat, lon) },
+            services.cache.getOrLoad(if (past > 0) "forecast:$key:past" else "forecast:$key", CacheTtl.FORECAST_MS) {
+                buildForecast(services, lat, lon, pastHours = if (past > 0) past else 0)
+            },
         )
     }
 }
 
 private val HOUR = Duration.ofHours(1)
 
-internal suspend fun buildForecast(services: Services, lat: Double, lon: Double): ForecastBody {
+internal suspend fun buildForecast(services: Services, lat: Double, lon: Double, pastHours: Int = 0): ForecastBody {
     val place = resolvePlace(services, lat, lon)
     val point = place.point ?: throw ApiError.noCoverage("This place is outside the National Weather Service's grid.")
     val zone = NwsApi.zoneOf(point)
@@ -113,10 +125,14 @@ internal suspend fun buildForecast(services: Services, lat: Double, lon: Double)
         throw ApiError.upstream("The forecast service sent no periods for this place.")
     }
 
+    // The recap series is garnish like the grid: an Open-Meteo hiccup leaves it null, never 502s.
+    val past = if (pastHours > 0) runCatching { OpenMeteo.pastHours(services.upstream, lat, lon, zone, pastHours) }.getOrNull() else null
+
     return ForecastBody(
         timeZone = zone.id,
         hourly = hourly.map { it.toHourlyEntry(grid) },
         daily = merged.map { it.toDailyEntry(hourly, grid, zone, sun) },
+        past = past,
     )
 }
 

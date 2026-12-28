@@ -9,6 +9,7 @@ import com.weather.server.routes.geoRoutes
 import com.weather.server.routes.healthRoutes
 import com.weather.server.routes.historyRoutes
 import com.weather.server.routes.nowcastRoutes
+import com.weather.server.routes.outageRoutes
 import com.weather.server.routes.notifyRoutes
 import com.weather.server.routes.placeRoutes
 import com.weather.server.routes.pollenRoutes
@@ -111,6 +112,7 @@ fun Application.module(services: Services) {
         historyRoutes(services)
         tidesRoutes(services)
         riversRoutes(services)
+        outageRoutes(services)
         pollenRoutes(services)
         radarRoutes(services)
         fieldRoutes(services)

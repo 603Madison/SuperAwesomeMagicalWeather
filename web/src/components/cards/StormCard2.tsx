@@ -1,48 +1,54 @@
-import { useMemo, useState } from "react";
-import type { DayPeriod, HistoryResponse, HourPeriod, RiversResponse, WeatherAlertItem } from "../../lib/types";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import type { DayPeriod, HistoryResponse, HourPeriod, OutageResponse, PastHour, RiversResponse, WeatherAlertItem } from "../../lib/types";
 import type { Formatter } from "../../lib/units";
-import type { ClosureRisk } from "../../lib/closures";
+import type { Storm2Day } from "../../lib/storm";
 import {
-  STORM2_TRIGGER, gustRuns, storm2Day, stormMorningFor, stormNotable, stormRiskDays, stormSpan,
-  stormWatch, worstRisk, type Storm2Day,
+  gustRuns, storm2Day, stormMorningFor, stormNotable, stormRiskDays, stormSpan, stormWatch, worstRisk,
 } from "../../lib/storm";
 import { closureVisible } from "../../lib/closures";
 import { floodVisible } from "../../lib/flood";
 import { driveRank, worstLevel } from "../../lib/drive";
 import {
-  CLOSURE_SCHOOL_TITLE, CLOSURE_STORES_TITLE, STORM_TRIGGER_TITLE, closureWhy, driveVerdict,
-  driveRung, driveWindow, driveWhy, floodLevel, floodWhy, gustRun, schoolBand, stormWindow, storesBand,
+  buildRecap, loadStormSnapshot, recapExpired, snapshotFrom, saveStormSnapshot, clearStormSnapshot,
+  type StormSnapshot,
+} from "../../lib/stormrecap";
+import type { ClosureRisk } from "../../lib/closures";
+import {
+  CLOSURE_SCHOOL_TITLE, CLOSURE_STORES_TITLE, STORM_TRIGGER_TITLE, closureWhy, driveRung,
+  driveVerdict, driveWindow, driveWhy, floodLevel, floodWhy, schoolBand, storesBand,
 } from "../../lib/stormtext";
 import { CLOSURE_BAND_COLORS, DRIVE_COLORS, STORM_ICON_COLORS } from "../../lib/theme";
 import { describeOutageFactor, OUTAGE_COLORS, OUTAGE_LABELS } from "../../lib/hazards";
 import { clock, dayName, hourLabel, nowWallMs, wallMs } from "../../lib/time";
 import { WeatherCard } from "../WeatherCard";
-import { WeatherIcon } from "../WeatherIcon";
 import { StormTotalsCard } from "./StormTotalsCard";
 
 /**
- * The storm card v2 (issue #26): what a 20 cm, 78 kph night actually means for doors, wheels and
- * wires. Replaces the quiet StormTotalsCard while the trigger is hot (≥5 cm snow, ≥12.7 mm
- * liquid, ≥2.5 mm ice or ≥64 kph gusts in the next 36 h of /api/forecast hourly). Mirrors the
- * phone's shared/.../ui/home/StormCard2.kt surface for surface: storm-window line, intensity
- * strip in the ui/.../WeatherIcon.kt palette, big-numeral totals, segmented wind-persistence
- * meter, and a risk-chip row (outage, flood, School & work, Stores & deliveries, drive) whose
- * taps expand why-lists. Closures and drive speak for stormMorningFor's morning; outage and flood
- * grade the worst of the storm's remaining days (stormRiskDays) — exactly the phone's StormV2.view
- * rule after the 2026-12-24 "two cards, one storm, two levels" fix. All numbers come
- * from lib/closures.ts / lib/drive.ts / lib/flood.ts, all wording from lib/stormtext.ts.
+ * The storm card v3 (issue follow-up, owner approvals 2026-12-27/28): the cockpit's facts laid
+ * out as the approved "A2 dashboard" — countdown header, an unboxed stats line, one SVG curve
+ * (per-hour rain/snow/ice bars + a continuous gust line + begin/end flags), "what to expect"
+ * phase sentences, the live utility-outage row, and risk meters (verdict, score/100, bar, the
+ * same why-lists behind a click). When the trigger lapses the card no longer vanishes: a
+ * persisted snapshot + /api/forecast's `past` series keep it up for ~36 h as a "Storm passed"
+ * recap of what actually fell (stormrecap.ts). Phone parity anchors noted inline; wording comes
+ * from lib/stormtext.ts, numbers from lib/{storm,closures,drive,flood,hazards}.ts.
  */
-export function StormCard2({ hourly, daily, alerts, history, rivers, f, timeZone, fallback = true, id }: {
+export function StormCard2({ hourly, daily, alerts, history, rivers, outages, past, placeKey, f, timeZone, fallback = true, id }: {
   hourly: HourPeriod[];
   daily: DayPeriod[];
   alerts: WeatherAlertItem[];
   history: HistoryResponse | null;
   /** /api/rivers feeds the flood chip's optional riverine term (nearest gage within 15 km). */
   rivers: RiversResponse | null;
+  /** /api/outages: the utility feed for the live row; null/unsupported drops the row. */
+  outages?: OutageResponse | null;
+  /** /api/forecast?past: the recap series (hours behind now, model analysis). */
+  past?: PastHour[] | null;
+  /** Per-place localStorage key for the persist-after-storm snapshot. */
+  placeKey?: string | null;
   f: Formatter;
   timeZone: string | null;
-  /** Today's rail falls back to the plain totals card; the Outlook grid passes false and lets
-   * the Week-ahead band carry quiet days (no duplicate card). */
+  /** Today's rail falls back to the plain totals card; the Outlook grid passes false. */
   fallback?: boolean;
   id?: string;
 }) {
@@ -52,109 +58,225 @@ export function StormCard2({ hourly, daily, alerts, history, rivers, f, timeZone
     [daily, hourly, alerts, history, timeZone, rivers],
   );
   const [open, setOpen] = useState<ChipId | null>(null);
+  const nowWall = nowWallMs(timeZone);
+  const today = daily[0]?.date ?? "";
 
+  const span = stormSpan(watch.hours);
+  const strip = span ? watch.hours.filter((h) => wallMs(h.start) >= wallMs(span.fromWall) && wallMs(h.start) < wallMs(span.toWall)) : watch.hours;
+
+  // ---------- persist-after-storm bookkeeping ----------
+  useEffect(() => {
+    if (!placeKey) return;
+    if (watch.triggered && span) {
+      saveStormSnapshot(placeKey, snapshotFrom(
+        STORM_TRIGGER_TITLE, span.fromWall, span.toWall,
+        { rainMm: watch.rainMm, snowCm: watch.snowCm, iceMm: watch.iceMm, gustKph: watch.gustKph },
+        strip,
+      ), Date.now());
+    } else {
+      const stale = loadStormSnapshotRaw(placeKey);
+      if (stale && recapExpired(stale, Date.now())) clearStormSnapshot(placeKey);
+    }
+  }, [watch.triggered, placeKey, span?.fromWall, span?.toWall]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const snap = useMemo(
+    () => (!watch.triggered && placeKey ? loadStormSnapshot(placeKey, Date.now()) : null),
+    [watch.triggered, placeKey, past],
+  );
+  const recap = useMemo(() => (snap ? buildRecap(snap, past ?? [], Date.now()) : null), [snap, past]);
+
+  // ---------- recap mode ----------
   if (!watch.triggered) {
+    if (recap) return <RecapCard recap={recap} outages={outages ?? null} f={f} today={today} id={id} />;
     return fallback ? <StormTotalsCard hourly={hourly} daily={daily} f={f} timeZone={timeZone} /> : null;
   }
 
-  const today = daily[0]?.date ?? watch.hours[0]?.start.slice(0, 10) ?? "";
-  const span = stormSpan(watch.hours);
-  // The strip: first-to-last notable hour, end-exclusive (the phone's StormV2.windowLine).
-  const strip = span ? watch.hours.filter((h) => wallMs(h.start) >= wallMs(span.fromWall) && wallMs(h.start) < wallMs(span.toWall)) : watch.hours;
-  const runs = gustRuns(watch.hours);
+  // ---------- live dashboard (approved mockup A2) ----------
+  const stormHours = strip.length > 0 ? strip : watch.hours;
+  const liquid = (h: HourPeriod) => rainOf(h) + (h.iceMm ?? 0);
+  const maxHour = stormHours.reduce<{ mm: number; h: HourPeriod | null }>(
+    (best, h) => ((h.precipMm ?? 0) > best.mm ? { mm: h.precipMm ?? 0, h } : best), { mm: 0, h: null },
+  );
+  const runs40 = gustRuns(watch.hours).find((r) => r.thresholdKph >= 40) ?? null;
+  const gustiest = stormHours.reduce<HourPeriod | null>(
+    (best, h) => ((h.windGustKph ?? 0) > (best?.windGustKph ?? 0) ? h : best), null,
+  );
+  const wetHours = stormHours.filter((h) => liquid(h) >= 0.2).length;
+  const hoursOut = span ? Math.round((wallMs(span.fromWall) - nowWall) / 3_600_000) : 0;
+
+  // Closures and drive speak for the next morning (stormMorningFor); outage and flood grade the
+  // worst remaining day (stormRiskDays/worstRisk) — the phone's StormV2.view rule, unchanged.
   const stormDays = [...new Set(watch.hours.filter(stormNotable).map((h) => h.start.slice(0, 10)))];
-  // Closures and drive speak for the phone's chosen morning (stormMorningFor); outage and flood
-  // grade the storm's worst remaining day (stormRiskDays + worstRisk — the phone's 2026-12-24
-  // fix for chips reading "Elevated" under a day panel that says "Very high").
   const morningDate = stormMorningFor(stormDays, today);
   const morning = bundles.find((b) => b.date === morningDate) ?? null;
   const riskBundles = stormRiskDays(stormDays, today)
     .map((d) => bundles.find((b) => b.date === d))
     .filter((b): b is Storm2Day => b != null);
+  const outage = worstRisk(riskBundles.map((b) => (b.outage.hasRisk ? b.outage : null)));
+  const flood = worstRisk(riskBundles.map((b) => (floodVisible(b.flood) ? b.flood : null)));
   const school = morning && closureVisible(morning.school) ? morning.school : null;
   const stores = morning && closureVisible(morning.stores) ? morning.stores : null;
   const drive = morning ? worstLevel(morning.drive, (w) => driveRank[w.level]) : null;
-  const outage = worstRisk(riskBundles.map((b) => (b.outage.hasRisk ? b.outage : null)));
-  const flood = worstRisk(riskBundles.map((b) => (floodVisible(b.flood) ? b.flood : null)));
-  const maxGust = watch.gustKph ?? 0;
-  // The numerals are the event's best estimate (lib/storm.ts stormWatch): per hazard the max of
-  // the hourly sums and the text-backed daily entries — the Barrington rule, mirrored from the
-  // phone's StormV2.totals. The strip above keeps the raw hourly shape.
 
-  const chips: { key: ChipId; title: string; band: string; color: string; why: string[] }[] = [];
-  if (outage) chips.push({ key: "outage", title: "Power outage", band: OUTAGE_LABELS[outage.level], color: OUTAGE_COLORS[outage.level], why: outage.factors.map((x) => describeOutageFactor(x, f)) });
-  // Flood risk sits right after Power outage, before School & work (FloodRisk.kt, same 4-rung
-  // ladder and colors as the outage chip — it reuses OutageLevel).
-  if (flood) chips.push({ key: "flood", title: "Flood risk", band: floodLevel(flood.level), color: OUTAGE_COLORS[flood.level], why: floodWhy(flood, f) });
-  if (school) chips.push({ key: "school", title: CLOSURE_SCHOOL_TITLE, band: schoolBand(school.band), color: CLOSURE_BAND_COLORS[school.band], why: closureWhy(school, f) });
-  if (stores) chips.push({ key: "stores", title: CLOSURE_STORES_TITLE, band: storesBand(stores.band), color: CLOSURE_BAND_COLORS[stores.band], why: closureWhy(stores, f) });
-  if (drive && drive.level !== "GOOD") chips.push({ key: "drive", title: driveWindow(drive.name), band: driveVerdict(drive.level), color: DRIVE_COLORS[drive.level], why: driveWhy(drive, f) });
+  const meters: Meter[] = [];
+  if (outage) meters.push({
+    key: "outage", name: "Power outage", verdict: OUTAGE_LABELS[outage.level], color: OUTAGE_COLORS[outage.level],
+    score: outage.score, why: outage.factors.map((x) => describeOutageFactor(x, f)),
+  });
+  if (flood) meters.push({
+    key: "flood", name: "Flood", verdict: floodLevel(flood.level), color: OUTAGE_COLORS[flood.level],
+    score: flood.score, why: floodWhy(flood, f),
+  });
+  if (school) meters.push({
+    key: "school", name: CLOSURE_SCHOOL_TITLE, verdict: schoolBand(school.band), color: CLOSURE_BAND_COLORS[school.band],
+    score: school.score, why: closureWhy(school, f),
+  });
+  if (stores) meters.push({
+    key: "stores", name: CLOSURE_STORES_TITLE, verdict: storesBand(stores.band), color: CLOSURE_BAND_COLORS[stores.band],
+    score: stores.score, why: closureWhy(stores, f),
+  });
+  if (drive && drive.level !== "GOOD") meters.push({
+    key: "drive", name: driveWindow(drive.name), verdict: driveVerdict(drive.level), color: DRIVE_COLORS[drive.level],
+    score: DRIVE_SCORE[drive.level], why: driveWhy(drive, f),
+  });
+
+  const phases = expectLines(stormHours, span, f, today, liquid);
+  const products = alerts
+    .map((a) => a.event)
+    .filter((e) => e && /wind|winter|storm|blizzard|flood|ice/i.test(e))
+    .slice(0, 2);
 
   return (
-    <WeatherCard id={id} title={STORM_TRIGGER_TITLE} className="storm2-card">
-      <div className="storm2-head">
-        <WeatherIcon condition={headIcon(watch.snowCm, watch.iceMm, watch.rainMm)} size={34} label="Incoming storm" />
-        <p className="storm2-window">
-          {span ? stormWindow(wallLabel(span.fromWall, today), wallLabel(span.toWall, today)) : "The storm is on the ground now"}
-        </p>
+    <WeatherCard id={id} title="" className="storm2-card s2v">
+      <div className="s2v-head">
+        <div>
+          <h3 className="card-title s2v-title">{STORM_TRIGGER_TITLE}</h3>
+          {products.length > 0 && (
+            <div className="s2v-products">
+              {products.map((e) => <span key={e} className={`s2v-chip ${/warning/i.test(e) ? "warn" : "watch"}`}>{e}</span>)}
+            </div>
+          )}
+        </div>
+        <div className="s2v-count">
+          <b>{hoursOut >= 1 ? `in ${hoursOut} h` : hoursOut <= -STORM_TRIGGER_WINDOW_H ? "winding down" : "starting now"}</b>
+          <span>{span ? `${wallLabel(span.fromWall, today)} → ${wallLabel(span.toWall, today)}` : "The storm is on the ground"}</span>
+        </div>
       </div>
-      <StormStrip strip={strip} today={today} nowWall={nowWallMs(timeZone)} f={f} />
-      <div className="storm2-totals" role="group" aria-label="Storm totals">
-        {watch.snowCm >= 0.1 && <Num label="Snow" dot={STORM_ICON_COLORS.snow} value={f.snow(watch.snowCm)} />}
-        {watch.rainMm >= 0.5 && <Num label="Rain" dot={STORM_ICON_COLORS.rain} value={f.precipitation(watch.rainMm)} />}
-        {watch.iceMm >= 0.1 && <Num label="Ice" dot={STORM_ICON_COLORS.ice} value={f.precipitation(watch.iceMm)} />}
-        {watch.gustKph != null && maxGust > 0 && <Num label="Gusts" dot={STORM_ICON_COLORS.wind} value={f.windSpeed(watch.gustKph)} />}
+
+      <div className="s2v-stats">
+        {watch.snowCm >= 0.5 && <Stat label="Snow" value={f.snow(watch.snowCm)} sub={`${wetHours} h of it`} />}
+        {watch.snowCm < 0.5 && <Stat label="Rain" value={f.precipitation(watch.rainMm)} sub={`${wetHours} h of it`} />}
+        {watch.iceMm >= 0.1 && <Stat label="Ice" value={f.precipitation(watch.iceMm)} sub="glaze on the roads" />}
+        <Stat
+          label="Peak gust"
+          value={watch.gustKph != null ? `${f.windNumber(watch.gustKph)}<em>mph</em>` : "—"}
+          raw
+          sub={gustiest && runs40 ? `${wallLabel(gustiest.start, today)} · ${runs40.hours} h over 40` : gustiest ? `around ${wallLabel(gustiest.start, today)}` : null}
+        />
+        <Stat
+          label="Heaviest hour"
+          value={maxHour.h && maxHour.mm >= 0.5 ? `${amountNoUnit(f, maxHour.mm)}<em>in/h</em>` : "—"}
+          raw
+          sub={maxHour.h ? wallLabel(maxHour.h.start, today) : null}
+        />
       </div>
-      {runs.length > 0 && (
-        <ul className="gust-meters">
-          {runs.map((r) => {
-            const color = r.thresholdKph >= STORM2_TRIGGER.gustKph ? "#EF6C00" : "#E0A800";
-            const line = gustRun(f.windSpeed(r.thresholdKph), r.hours, wallLabel(r.fromWall, today), wallLabel(r.toWall, today));
-            return (
-              <li key={r.thresholdKph} className="gm-row" title={line}>
-                <span className="gm-segs" aria-hidden="true">
-                  {Array.from({ length: Math.min(r.hours, 16) }, (_, i) => <i key={i} style={{ background: color }} />)}
-                </span>
-                {r.hours >= 2 && <span className="gm-line">{line}</span>}
-              </li>
-            );
-          })}
-        </ul>
+
+      <StormCurve hours={stormHours} span={span} nowWall={nowWall} today={today} f={f} />
+
+      {phases.length > 0 && (
+        <div className="s2v-expect">
+          <div className="s2v-h">What to expect</div>
+          {phases.map((p) => (
+            <div className="s2v-row" key={p.when}><b>{p.when}</b><p>{p.text}</p></div>
+          ))}
+        </div>
       )}
-      {chips.length > 0 && (
-        <div className="storm2-chips">
-          <div className="chip-row">
-            {chips.map((c) => (
-              <button
-                key={c.key}
-                type="button"
-                className={`risk-chip ${open === c.key ? "on" : ""}`}
-                style={{ background: tint(c.color, open === c.key ? 0.24 : 0.14) }}
-                aria-expanded={open === c.key}
-                onClick={() => setOpen(open === c.key ? null : c.key)}
-              >
-                <i className="chip-dot" style={{ background: c.color }} />
-                <span className="rc-text">
-                  <span className="rc-title">{c.title}{morningDate !== today ? ` · ${dayName(morningDate, today)}` : ""}</span>
-                  <span className="rc-band" style={{ color: c.color }}>{c.band}</span>
-                </span>
-              </button>
-            ))}
-          </div>
+
+      <OutageLine outages={outages ?? null} />
+
+      {meters.length > 0 && (
+        <div className="s2v-meters">
+          {meters.map((m) => (
+            <button key={m.key} type="button" className="s2v-meter" aria-expanded={open === m.key} onClick={() => setOpen(open === m.key ? null : m.key)}>
+              <span className="s2v-mtop">
+                <span className="s2v-mname">{m.name}</span>
+                <b style={{ color: m.color }}>{m.verdict}</b>
+                <s>{m.score}/100</s>
+              </span>
+              <span className="s2v-mbar"><i style={{ width: `${Math.min(m.score, 100)}%`, background: m.color }} /></span>
+              <span className="s2v-mwhy muted">{m.why[0] ?? ""}{m.why.length > 1 ? " · +" : ""}</span>
+            </button>
+          ))}
           {open && (() => {
-            const c = chips.find((x) => x.key === open);
-            if (!c) return null;
+            const m = meters.find((x) => x.key === open);
+            if (!m) return null;
             return (
               <div className="risk-why">
-                {c.why.length
-                  ? c.why.slice(0, 5).map((line) => <p key={line}>• {line}</p>)
-                  : <p className="muted">Nothing significant behind this one.</p>}
+                {m.why.length ? m.why.slice(0, 5).map((line) => <p key={line}>• {line}</p>) : <p className="muted">Nothing significant behind this one.</p>}
               </div>
             );
           })()}
         </div>
       )}
-      <p className="fineprint muted">Totals from the NWS forecast; they change as the storm nears. Tap a chip for why.</p>
+      <p className="fineprint muted">Totals from the NWS forecast; they change as the storm nears. Tap a risk for its reasons.</p>
+    </WeatherCard>
+  );
+}
+
+// ---------- recap ----------
+
+/** loadStormSnapshot minus the expiry gate (so the effect can clear expired keys). */
+function loadStormSnapshotRaw(place: string): StormSnapshot | null {
+  try {
+    const raw = localStorage.getItem(`samw-web.storm.last:${place}`);
+    return raw ? (JSON.parse(raw) as StormSnapshot) : null;
+  } catch {
+    return null;
+  }
+}
+
+function RecapCard({ recap, outages, f, today, id }: {
+  recap: ReturnType<typeof buildRecap> & object;
+  outages: OutageResponse | null;
+  f: Formatter;
+  today: string;
+  id?: string;
+}) {
+  const rainDiff = recap.forecastRainMm > 0 ? recap.actualRainMm / recap.forecastRainMm : 1;
+  const rainWord = rainDiff >= 1.2 ? "beat the forecast" : rainDiff <= 0.8 ? "came in under the call" : "landed about where it was called";
+  const hours = recap.hours.filter((h) => !Number.isNaN(h.actualRainMm));
+  return (
+    <WeatherCard id={id} title="" className="storm2-card s2v s2v-recap">
+      <div className="s2v-head">
+        <div>
+          <h3 className="card-title s2v-title">Storm passed</h3>
+          {recap.fromWall && recap.toWall && (
+            <div className="s2v-products"><span className="s2v-chip">
+              {wallLabel(recap.fromWall, today)} → {wallLabel(recap.toWall, today)}
+            </span></div>
+          )}
+        </div>
+        <div className="s2v-count"><b>how it went</b><span>still shown for a day</span></div>
+      </div>
+      <div className="s2v-stats">
+        <Stat label="Rain, actual" value={`${f.precipitation(recap.actualRainMm)}`} sub={`forecast ${f.precipitation(recap.forecastRainMm)}`} />
+        {recap.actualSnowCm >= 0.5 && <Stat label="Snow, actual" value={f.snow(recap.actualSnowCm)} sub="from the analysis hours" />}
+        <Stat
+          label="Gusts hit"
+          value={recap.actualGustKph != null ? `${f.windNumber(recap.actualGustKph)}<em>mph</em>` : "—"}
+          raw
+          sub={recap.gustiestAt ? `around ${wallLabel(recap.gustiestAt, today)}` : null}
+        />
+        <Stat label="Measured" value={`${hours.length}<em>h</em>`} raw sub={recap.complete ? "all of the window" : "series stopped early"} />
+      </div>
+      <StormCurve hours={hours.map((h) => ({
+        start: h.start, precipMm: h.actualRainMm + h.actualSnowCm / 10, snowCm: h.actualSnowCm,
+        iceMm: null, windGustKph: h.actualGustKph,
+      } as unknown as HourPeriod))} span={null} nowWall={Date.now()} today={today} f={f} actual />
+      <p className="s2v-oneline">It {rainWord}, and the wind peaked {recap.actualGustKph != null && recap.forecastGustKph != null
+        ? (recap.actualGustKph >= recap.forecastGustKph ? "at or above" : "just under") : "near"} the 40+ mph band before easing out.</p>
+      <OutageLine outages={outages} />
+      <p className="fineprint muted">Past hours are Open-Meteo model analysis — estimates of what fell, not station logs. Tap refresh for the latest.</p>
     </WeatherCard>
   );
 }
@@ -163,114 +285,53 @@ export function StormCard2({ hourly, daily, alerts, history, rivers, f, timeZone
 
 type ChipId = "school" | "stores" | "drive" | "outage" | "flood";
 
+interface Meter {
+  key: ChipId; name: string; verdict: string; color: string; score: number; why: string[];
+}
+
+/** Drive has no 0–100 score; map the ladder to bar lengths (design choice, web-only visual). */
+const DRIVE_SCORE: Record<string, number> = { WATCH: 25, CAUTION: 45, POOR: 65, STAY_HOME: 85 };
+
+/** How far ahead the countdown's "winding down" label replaces "in X h". */
+const STORM_TRIGGER_WINDOW_H = 40;
+
 /** Rain as liquid not already counted in the snow/ice bars — the phone's StormV2.kt rainOf. */
 function rainOf(h: HourPeriod): number {
   if ((h.snowCm ?? 0) >= 0.05 || (h.iceMm ?? 0) >= 0.05) return 0;
   return h.precipMm ?? 0;
 }
 
-/**
- * The head glyph, the phone's PrecipKind pick (SNOW icon / MIX reads as freezing rain / rain):
- * snow rules when it dominates the liquid, glaze or a wet band under snow takes the sleet icon,
- * otherwise it's a rain event.
- */
-function headIcon(snowCm: number, iceMm: number, rainMm: number) {
-  if (snowCm >= 2.5 && snowCm * 10 >= rainMm * 5) return { isDay: true, codes: [{ code: "snow", pop: null }] };
-  if (iceMm >= 0.5 || (snowCm > 0 && rainMm > 0)) return { isDay: true, codes: [{ code: "rain_sleet", pop: null }] };
-  return { isDay: true, codes: [{ code: "rain", pop: null }] };
+/** "0.02 in" → "0.02″" / "0.5 mm" → "0.5" style compact amount for the tile (unit rides in em). */
+function amountNoUnit(f: Formatter, mm: number): string {
+  const s = f.precipitation(mm);
+  return s.includes(" in") ? s.replace(/ in$/, "″").replace(/\.0+(?=″|$)/, "") : s.replace(/ mm$/, "");
 }
 
-/**
- * The intensity timeline: per-hour stacked bars in the ui/.../WeatherIcon.kt palette (Flake,
- * Drop, Mist) with gust ticks riding above, the phone's StormTimeline mirrored. Each hazard
- * scales to its own strongest hour so a modest ice band reads as tall as a rain band; the
- * absolute severity lives in the totals row (issue #26, cross-platform rule).
- */
-function StormStrip({ strip, today, nowWall, f }: {
-  strip: HourPeriod[]; today: string; nowWall: number; f: Formatter;
-}) {
-  if (strip.length === 0) return null;
-  const maxSnow = Math.max(...strip.map((h) => h.snowCm ?? 0), 0);
-  const maxRain = Math.max(...strip.map(rainOf), 0);
-  const maxIce = Math.max(...strip.map((h) => h.iceMm ?? 0), 0);
-  // barHeight: value/max coerced into 1.5–22 of 22 → 6.8–100 %.
-  const bar = (value: number, max: number) => (value <= 0 || max <= 0 ? 0 : Math.min(Math.max((value / max) * 100, 6.8), 100));
-  const legend: { label: string; color: string }[] = [];
-  if (maxSnow > 0) legend.push({ label: "snow", color: STORM_ICON_COLORS.snow });
-  if (maxRain > 0) legend.push({ label: "rain", color: STORM_ICON_COLORS.rain });
-  if (maxIce > 0) legend.push({ label: "ice", color: STORM_ICON_COLORS.ice });
-  return (
-    <div className="storm-strip">
-      <div className="ss-wind" aria-hidden="true">
-        {strip.map((h) => {
-          const gust = h.windGustKph ?? 0;
-          // Gust ticks ride above the bars, one line color (the icon's Mist): the trigger height
-          // for ≥64 kph, the slow-gust height for ≥40 — the phone's tiers, hidden below 40.
-          const tier = gust >= STORM2_TRIGGER.gustKph ? 100 : gust >= 40 ? 58 : 0;
-          return (
-            <div key={h.start} className="ss-tick-cell" title={gust >= 40 ? `${hourLabel(h.start)} · gust ${f.windSpeed(gust)}` : undefined}>
-              {tier > 0 && <i className="ss-tick" style={{ height: `${tier}%` }} />}
-            </div>
-          );
-        })}
-      </div>
-      <div className="ss-bars" role="img" aria-label={`Hourly storm intensity, ${strip.length} hours`}>
-        {strip.map((h) => (
-          <div key={h.start} className="ss-col" title={hourTip(h, today, f)}>
-            <i className="ss-seg ss-snow" style={{ height: `${bar(h.snowCm ?? 0, maxSnow)}%`, background: STORM_ICON_COLORS.snow }} />
-            <i className="ss-seg ss-ice" style={{ height: `${bar(h.iceMm ?? 0, maxIce)}%`, background: STORM_ICON_COLORS.ice }} />
-            <i className="ss-seg ss-rain" style={{ height: `${bar(rainOf(h), maxRain)}%`, background: STORM_ICON_COLORS.rain }} />
-          </div>
-        ))}
-        {/* Sticky now marker: pinned at "now" inside the window (the strip starts at the first
-            notable hour, which can be later than the current one — the phone marks that same
-            hour with a bold primary "Now" label below). */}
-        <span className="ss-now" aria-hidden="true" style={{ left: `calc(${nowPct(strip, nowWall)}% - 1px)` }} />
-      </div>
-      <div className="ss-times" aria-hidden="true">
-        {strip.map((h, i) => {
-          const isNow = wallMs(h.start) <= nowWall && nowWall < wallMs(h.start) + 3_600_000;
-          const date = h.start.slice(0, 10);
-          const newDay = i > 0 && date !== strip[i - 1].start.slice(0, 10);
-          const lab = isNow ? "Now" : newDay ? dayName(date, today) : Number(h.start.slice(11, 13)) % 6 === 0 ? hourLabel(h.start) : "";
-          return (
-            <div key={h.start} className={`ss-time${newDay ? " new-day" : ""}${isNow ? " is-now" : ""}`}>
-              {lab && <span>{lab}</span>}
-            </div>
-          );
-        })}
-      </div>
-      {legend.length > 0 && (
-        <div className="ss-legend">
-          {legend.map((l) => (
-            <span key={l.label}><i className="lg-dot" style={{ background: l.color }} />{l.label}</span>
-          ))}
-          <span className="lg-ticks">ticks: gusts</span>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** The now line's x-position across the strip's columns, 0–100 %. */
-function nowPct(strip: HourPeriod[], nowWall: number): number {
-  if (strip.length === 0) return 0;
-  const first = wallMs(strip[0].start);
-  const last = wallMs(strip[strip.length - 1].start) + 3_600_000;
-  return Math.min(Math.max(((nowWall - first) / (last - first)) * 100, 0), 100);
-}
-
-function hourTip(h: HourPeriod, today: string, f: Formatter): string {
-  const parts = [
-    `${dayName(h.start.slice(0, 10), today)} ${clock(h.start)}`,
-    (h.snowCm ?? 0) > 0 ? `snow ${f.snow(h.snowCm ?? 0)}` : null,
-    (h.iceMm ?? 0) > 0 ? `ice ${f.precipitation(h.iceMm ?? 0)}` : null,
-    rainOf(h) > 0 ? `rain ${f.precipitation(rainOf(h))}` : null,
-    (h.precipMm ?? 0) > 0 && rainOf(h) !== (h.precipMm ?? 0) ? `liquid ${f.precipitation(h.precipMm ?? 0)}` : null,
-    h.windGustKph != null ? `gust ${f.windSpeed(h.windGustKph)}` : null,
-    h.temperatureC != null ? f.temperature(h.temperatureC) : null,
-  ].filter(Boolean);
-  return parts.join(" · ");
+/** Data-derived phase sentences for "What to expect" — never invented meteorology. */
+function expectLines(
+  hours: HourPeriod[], span: { fromWall: string; toWall: string } | null, f: Formatter, today: string,
+  liquid: (h: HourPeriod) => number,
+): { when: string; text: string }[] {
+  if (hours.length === 0 || !span) return [];
+  const first = hours[0];
+  const peak = hours.reduce((best, h) => ((h.precipMm ?? 0) > (best.precipMm ?? 0) ? h : best), hours[0]);
+  const lastHeavy = [...hours].reverse().find((h) => liquid(h) >= 1 || (h.windGustKph ?? 0) >= 40) ?? hours[hours.length - 1];
+  const gustAt = (h: HourPeriod) => (h.windGustKph != null ? ` gusting ${f.windSpeed(h.windGustKph)}` : "");
+  const lines: { when: string; text: string }[] = [];
+  lines.push({
+    when: wallLabel(first.start, today),
+    text: `${/snow/i.test(first.text ?? "") || (first.snowCm ?? 0) > 0 ? "Snow" : "Rain"} arrives${gustAt(first)}.`,
+  });
+  if (peak !== first) {
+    lines.push({
+      when: wallLabel(peak.start, today),
+      text: `Heaviest hour: ${f.precipitation(peak.precipMm ?? 0)}${peak.snowCm ? ` (incl. ${f.snow(peak.snowCm)} snow)` : ""}${gustAt(peak)}.`,
+    });
+  }
+  if (lastHeavy !== first && lastHeavy !== peak) {
+    lines.push({ when: wallLabel(lastHeavy.start, today), text: "The strong band ends; things ease from here." });
+  }
+  return lines.slice(0, 3);
 }
 
 /** "Today 7 PM" / "Tomorrow 6 AM" / "Fri 6 AM" (the phone wraps the same instants in time.smart). */
@@ -278,17 +339,109 @@ function wallLabel(wall: string, today: string): string {
   return `${dayName(wall.slice(0, 10), today)} ${hourLabel(wall)}`;
 }
 
-/** Chip backgrounds: the phone's Surface(color.copy(alpha = 0.12/0.24)) over the card. */
-const tint = (color: string, alpha: number) => `color-mix(in srgb, ${color} ${Math.round(alpha * 100)}%, transparent)`;
-
-function Num({ label, dot, value }: { label: string; dot: string; value: string }) {
+/**
+ * The A2 chart: one SVG, preserveAspectRatio=none — stacked per-hour bars (snow/rain/ice,
+ * each hazard scaled to its own strongest hour like the phone's StormTimeline) under a
+ * continuous gust curve, with begin/end flag lines and the now marker; HTML labels below.
+ */
+function StormCurve({ hours, span, nowWall, today, f, actual = false }: {
+  hours: HourPeriod[];
+  span: { fromWall: string; toWall: string } | null;
+  nowWall: number;
+  today: string;
+  f: Formatter;
+  actual?: boolean;
+}) {
+  if (hours.length === 0) return null;
+  const n = hours.length;
+  const maxSnow = Math.max(...hours.map((h) => h.snowCm ?? 0), 0);
+  const maxRain = Math.max(...hours.map(rainOf), 0);
+  const maxIce = Math.max(...hours.map((h) => h.iceMm ?? 0), 0);
+  const maxGust = Math.max(...hours.map((h) => h.windGustKph ?? 0), 40);
+  const bw = 100 / n;
+  const barH = (v: number, max: number) => (v <= 0 || max <= 0 ? 0 : Math.min((v / max) * 88, 88));
+  const cx = (i: number) => bw * i + bw / 2;
+  const gustY = (g: number) => 96 - (g / maxGust) * 80;
+  const line = hours.map((h, i) => `${i ? "L" : "M"}${cx(i).toFixed(2)} ${gustY(h.windGustKph ?? 0).toFixed(1)}`).join(" ");
+  const first = wallMs(hours[0].start);
+  const last = wallMs(hours[n - 1].start) + 3_600_000;
+  const nowPct = Math.min(Math.max(((nowWall - first) / (last - first)) * 100, 0), 100);
+  const flagX = (wall: string) => ((wallMs(wall) - first) / (last - first)) * 100;
+  const beginX = span ? flagX(span.fromWall) : null;
+  const endX = span ? flagX(span.toWall) : null;
   return (
-    <div className="st-num">
-      <b>{value}</b>
-      <span className="st-lab"><i className="chip-dot" style={{ background: dot }} />{label}</span>
+    <div className="s2v-chart">
+      <div className="s2v-legend muted">
+        {maxSnow > 0 && <span><i style={{ background: STORM_ICON_COLORS.snow }} />snow</span>}
+        {maxRain > 0 && <span><i style={{ background: STORM_ICON_COLORS.rain }} />{actual ? "rain, actual" : "rain per hour"}</span>}
+        {maxIce > 0 && <span><i style={{ background: STORM_ICON_COLORS.ice }} />ice</span>}
+        <span><i className="s2v-linekey" />gusts</span>
+      </div>
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="s2v-svg" role="img"
+        aria-label={`Hourly storm ${actual ? "observations" : "forecast"} for ${n} hours, gusts to ${f.windSpeed(maxGust)}`}>
+        {hours.map((h, i) => {
+          const x = (bw * i + Math.min(2, bw * 0.18)).toFixed(2);
+          const w = (bw - Math.min(4, bw * 0.36)).toFixed(2);
+          const hs = barH(h.snowCm ?? 0, maxSnow);
+          const hr = barH(rainOf(h), maxRain);
+          const hi = barH(h.iceMm ?? 0, maxIce);
+          let y = 96 - hs - hr - hi;
+          const segs: ReactNode[] = [];
+          if (hs > 0) { segs.push(<rect key="s" x={x} y={y.toFixed(1)} width={w} height={hs.toFixed(1)} fill={STORM_ICON_COLORS.snow} />); y += hs; }
+          if (hr > 0) { segs.push(<rect key="r" x={x} y={y.toFixed(1)} width={w} height={hr.toFixed(1)} fill={STORM_ICON_COLORS.rain} />); y += hr; }
+          if (hi > 0) segs.push(<rect key="i" x={x} y={y.toFixed(1)} width={w} height={hi.toFixed(1)} fill={STORM_ICON_COLORS.ice} />);
+          return <g key={h.start}>{segs}</g>;
+        })}
+        <path d={line} fill="none" stroke="#F97316" strokeWidth="1.6" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+        {beginX != null && beginX >= 0 && beginX <= 100 && <line x1={beginX} y1="0" x2={beginX} y2="96" stroke="var(--outline)" strokeDasharray="2 3" strokeWidth="0.5" />}
+        {endX != null && endX >= 0 && endX <= 100 && <line x1={endX} y1="0" x2={endX} y2="96" stroke="var(--outline)" strokeDasharray="2 3" strokeWidth="0.5" />}
+        <line x1={nowPct} y1="0" x2={nowPct} y2="96" stroke="var(--on-surface)" strokeWidth="0.6" opacity="0.55" />
+      </svg>
+      <div className="s2v-times">
+        {hours.map((h, i) => {
+          const date = h.start.slice(0, 10);
+          const newDay = i > 0 && date !== hours[i - 1].start.slice(0, 10);
+          const lab = newDay ? dayName(date, today).toUpperCase() : Number(h.start.slice(11, 13)) % 6 === 0 ? hourLabel(h.start) : "";
+          return <span key={h.start} className={newDay ? "new-day" : undefined}>{lab}</span>;
+        })}
+      </div>
     </div>
   );
 }
+
+/** The live utility row (/api/outages). Unsupported feed → no row, no placeholder. */
+function OutageLine({ outages }: { outages: OutageResponse | null | undefined }) {
+  if (!outages?.supported || outages.customersOut == null) return null;
+  const total = outages.customersTotal;
+  const pct = outages.percent != null && outages.percent > 0 ? ` (${outages.percent < 0.1 ? "<0.1" : outages.percent.toFixed(1)}%)`
+    : total && outages.customersOut > 0 && total > 0 ? ` (${((outages.customersOut / total) * 100).toFixed(1)}%)` : "";
+  const nearby = (outages.nearby ?? []).filter((r) => r.customersOut >= 50).slice(0, 2)
+    .map((r) => `${r.name} ${r.customersOut.toLocaleString()}`).join(" · ");
+  return (
+    <div className="s2v-live" role="status">
+      <span className={`s2v-dot ${outages.customersOut > 0 ? "on" : ""}`} />
+      <span>
+        <b>{outages.utility}{outages.town ? ` · ${outages.town}` : ""}</b>
+        {" — "}<b>{outages.customersOut.toLocaleString()}</b> out{total ? ` of ~${total.toLocaleString()}` : ""}{pct}
+        {nearby ? ` · around you: ${nearby}` : ""}
+      </span>
+      <span className="s2v-ltag">utility feed</span>
+    </div>
+  );
+}
+
+function Stat({ label, value, sub, raw = false }: { label: string; value: string; sub: string | null; raw?: boolean }) {
+  return (
+    <div className="s2v-stat">
+      <div className="s2v-l">{label}</div>
+      <div className="s2v-v">{raw ? <span dangerouslySetInnerHTML={{ __html: value }} /> : value}</div>
+      {sub && <div className="s2v-s">{sub}</div>}
+    </div>
+  );
+}
+
+/** Chip backgrounds: the phone's Surface(color.copy(alpha)) over the card. */
+const tint = (color: string, alpha: number) => `color-mix(in srgb, ${color} ${Math.round(alpha * 100)}%, transparent)`;
 
 /**
  * The closure + drive rows the 7-day expander reuses (issue #26), mirroring the phone's

@@ -36,6 +36,26 @@ data class GeoBody(val results: List<GeoResult>)
 @Serializable
 data class NowcastBody(val time: List<Long>, val precipMm: List<Double>, val snowCm: List<Double>)
 
+/**
+ * One past hour for /api/forecast's optional `past` series (docs/server-api.md): the web
+ * storm-recap mode's shape of "what actually fell". Amounts metric, wall-time start in the
+ * place's zone, condition a WMO-code guess (estimates, labelled so in the UI).
+ */
+@Serializable
+data class PastHour(
+    val start: String,
+    val temperatureC: Double?,
+    val precipMm: Double?,
+    val snowCm: Double?,
+    val rainMm: Double?,
+    val windSpeedKph: Double?,
+    val windGustKph: Double?,
+    val windDirection: Int?,
+    val humidity: Double?,
+    val skyCover: Double?,
+    val condition: String,
+)
+
 /** One /api/field variable: the Open-Meteo hourly keys and the units the contract promises. */
 data class FieldSpec(val key: String, val hourly: List<String>, val units: String, val directionKey: String?)
 
@@ -169,6 +189,68 @@ object OpenMeteo {
             (series.getOrNull(hoursAhead) as? JsonPrimitive)
                 ?.takeIf { !it.isString && it != JsonNull }?.doubleOrNull
         }
+    }
+
+    /**
+     * The last few hours *behind* now — the past series behind /api/forecast's `past` param
+     * (docs/server-api.md). Open-Meteo's forecast API with `past_days` carries the model
+     * analysis for yesterday and today, so this is an estimate of what actually fell, not a
+     * station gauge; the web recap labels it as such (ACIS daily precipitation is the truth
+     * for totals). Wall strings follow the contract's convention: place-local, no offset
+     * (the same `timezone` the caller already resolved). Times strictly before [nowWall].
+     */
+    suspend fun pastHours(upstream: Upstream, lat: Double, lon: Double, zone: ZoneId, hours: Int): List<PastHour> {
+        val url = "$OPEN_METEO_BASE/v1/forecast?latitude=${"%.4f".format(Locale.ROOT, lat)}" +
+            "&longitude=${"%.4f".format(Locale.ROOT, lon)}" +
+            "&hourly=temperature_2m,precipitation,snowfall,rain,wind_speed_10m,wind_gusts_10m," +
+            "wind_direction_10m,relative_humidity_2m,cloud_cover,weather_code" +
+            "&past_days=2&forecast_days=1&timezone=${URLEncoder.encode(zone.id, "UTF-8")}&wind_speed_unit=kmh"
+        // Wall strings in the place's own zone, same format Open-Meteo's timezone= returns.
+        val now = java.time.ZonedDateTime.now(zone).format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm"))
+        return parsePastHours(upstream.getJson(url), now, hours)
+    }
+
+    /** Pure half (unit-tested): split the wall-time/series arrays, keep the last [hours] past rows. */
+    internal fun parsePastHours(element: JsonElement, now: String, hours: Int): List<PastHour> {
+        val hourly = element.asObj()?.obj("hourly") ?: return emptyList()
+        fun strs(key: String) = hourly.arr(key).orEmpty().map { (it as? JsonPrimitive)?.content }
+        fun nums(key: String) = hourly.arr(key).orEmpty().map { (it as? JsonPrimitive)?.doubleOrNull }
+        val times = strs("time"); val temps = nums("temperature_2m"); val precip = nums("precipitation")
+        val snow = nums("snowfall"); val wind = nums("wind_speed_10m"); val gust = nums("wind_gusts_10m")
+        val dir = nums("wind_direction_10m"); val hum = nums("relative_humidity_2m")
+        val cloud = nums("cloud_cover"); val codes = nums("weather_code")
+        val rows = times.indices.mapNotNull { i ->
+            val t = times[i] ?: return@mapNotNull null
+            if (t >= now) return@mapNotNull null // wall strings compare lexically at equal format
+            PastHour(
+                start = t,
+                temperatureC = temps.getOrNull(i),
+                precipMm = precip.getOrNull(i),
+                snowCm = snow.getOrNull(i),
+                rainMm = precip.getOrNull(i)?.let { p -> (p - (snow.getOrNull(i) ?: 0.0) / 10.0).coerceAtLeast(0.0) },
+                windSpeedKph = wind.getOrNull(i),
+                windGustKph = gust.getOrNull(i),
+                windDirection = dir.getOrNull(i)?.let { Math.round(it).toInt() },
+                humidity = hum.getOrNull(i)?.let { it / 100.0 },
+                skyCover = cloud.getOrNull(i)?.let { it / 100.0 },
+                condition = wmoCondition(codes.getOrNull(i)?.toInt()),
+            )
+        }
+        return rows.takeLast(hours.coerceIn(1, 72))
+    }
+
+    /** WMO 4679 codes → the contract's condition slugs (the few that matter for a recap). */
+    internal fun wmoCondition(code: Int?): String = when (code) {
+        null -> "unknown"
+        0 -> "clear"
+        1, 2 -> "mostly_cloudy"
+        3 -> "overcast"
+        45, 48 -> "fog"
+        in 51..57, in 61..65, 80, 81, 82 -> "rain"
+        in 66..67 -> "freezing_rain"
+        in 71..77, 85, 86 -> "snow"
+        in 95..99 -> "thunderstorms"
+        else -> "unknown"
     }
 
     /** Rain and snow for the next two hours in 15-minute steps (mobile nowcast/Nowcast.kt). */

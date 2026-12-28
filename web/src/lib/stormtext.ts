@@ -47,10 +47,9 @@ export function closureFactor(kind: ClosureFactorKind): string {
     case "COMMUTE_TEMP": return "commute temperature softening the event";
     case "OVERNIGHT_PEAK": return "storm peaking while the plow queue builds";
     case "EARLY_END": return "storm finishing before dawn gives roads a head start";
-    case "WIND": return "wind slowing or cutting bus runs";
     case "STORES_SNOW": return "deep snow blocking lots and deliveries";
     case "BACK_TO_BACK": return "back-to-back storm days: lots never fully cleared";
-    case "OUTAGE": return "a likely power outage keeps staff and registers home";
+    case "OUTAGE": return "a likely ice-or-snow outage keeps staff and registers home";
   }
 }
 
@@ -185,10 +184,9 @@ export function describeClosure(factor: ClosureFactor, fmt: Formatter): string {
         : `a thawing commute (${fmt.temperatureWithUnit(v)})`;
     case "OVERNIGHT_PEAK": return "storm peaking while the plow queue builds";
     case "EARLY_END": return "storm finishing before dawn gives roads a head start";
-    case "WIND": return `wind to ${fmt.windSpeed(v)} slowing bus runs`;
     case "STORES_SNOW": return `${fmt.snow(v)} of snow in the lots`;
     case "BACK_TO_BACK": return "back-to-back storm days: lots never fully cleared";
-    case "OUTAGE": return "a likely power outage keeps staff and registers home";
+    case "OUTAGE": return "a likely ice-or-snow outage keeps staff and registers home";
   }
 }
 

@@ -110,3 +110,68 @@ test("worstRisk ranks level first, score as tiebreak, first wins ties (Kotlin ma
   assert.equal(worstRisk([first, { level: "HIGH", score: 50 }]), first);
   assert.equal(worstRisk([first, { level: "HIGH", score: 61 }]).score, 61);
 });
+
+// ---------- stormrecap: persist-after-storm + historical recap (owner 2026-12-28) ----------
+
+// Node has no localStorage; stormrecap guards its calls in try/catch, so tests install a stub.
+const store = new Map();
+globalThis.localStorage = {
+  getItem: (k) => (store.has(k) ? store.get(k) : null),
+  setItem: (k, v) => { store.set(k, String(v)); },
+  removeItem: (k) => { store.delete(k); },
+};
+const recap = await import("../src/lib/stormrecap.ts");
+
+test("saveStormSnapshot/loadStormSnapshot round-trip per place, expiry clears", () => {
+  const place = "43.18,-71.29";
+  const snapBody = recap.snapshotFrom("Storm coming", "2026-12-27T08:00", "2026-12-28T06:00",
+    { rainMm: 71, snowCm: 0, iceMm: 0, gustKph: 83 },
+    [{ start: "2026-12-27T14:00", precipMm: 11, snowCm: 0, iceMm: 0, windGustKph: 60 }], 1_766_000_000_000);
+  // nowMs well inside 36 h after the 06:00 end on the 28th: 28T12:00Z ≈ 1766088000000.
+  const inside = Date.parse("2026-12-28T12:00:00Z");
+  recap.saveStormSnapshot(place, snapBody, inside);
+  const back = recap.loadStormSnapshot(place, inside);
+  assert.ok(back, "fresh snapshot loads");
+  assert.equal(back.toWall, "2026-12-28T06:00");
+  assert.equal(recap.loadStormSnapshot("99.9,99.9", inside), null); // other place never sees it
+  assert.equal(recap.loadStormSnapshot(place, Date.parse("2026-12-30T00:00:00Z")), null); // "a day or so" expired
+});
+
+test("buildRecap pairs stored forecast hours with the observed past series", () => {
+  const snap = {
+    place: "p", title: "Storm coming", fromWall: "2026-12-27T08:00", toWall: "2026-12-28T06:00",
+    rainMm: 71, snowCm: 0, iceMm: 0, gustKph: 83, savedMs: Date.parse("2026-12-28T11:00:00Z"),
+    hours: [
+      { start: "2026-12-27T08:00", rainMm: 3, snowCm: 0, iceMm: 0, gustKph: 28 },
+      { start: "2026-12-27T09:00", rainMm: 7, snowCm: 0, iceMm: 0, gustKph: 34 },
+      { start: "2026-12-27T10:00", rainMm: 10, snowCm: 0, iceMm: 0, gustKph: 44 },
+      { start: "2026-12-27T11:00", rainMm: 9, snowCm: 0, iceMm: 0, gustKph: 48 },
+    ],
+  };
+  const past = [
+    { start: "2026-12-27T08:00", rainMm: 2.4, snowCm: 0, windGustKph: 26, condition: "rain" },
+    { start: "2026-12-27T09:00", rainMm: 7.8, snowCm: 0, windGustKph: 37, condition: "rain" },
+    { start: "2026-12-27T10:00", rainMm: 11.2, snowCm: 0, windGustKph: 58, condition: "rain" },
+    // 11:00 unmeasured, and an out-of-window row nobody asked for:
+    { start: "2026-12-27T06:00", rainMm: 40, snowCm: 0, windGustKph: 90, condition: "rain" },
+  ];
+  const nowMs = Date.parse("2026-12-28T12:00:00Z");
+  const r = recap.buildRecap(snap, past, nowMs);
+  assert.ok(r);
+  assert.equal(r.actualRainMm, 21.4); // ONLY the window's hours — 06:00 never joins
+  assert.equal(r.actualGustKph, 58);
+  assert.equal(r.gustiestAt, "2026-12-27T10:00");
+  assert.equal(r.hours.filter((h) => !Number.isNaN(h.actualRainMm)).length, 3);
+  assert.equal(r.complete, true); // 3 of 4 measured ≥ the 70 % coverage bar
+  assert.equal(r.forecastRainMm, 71);
+});
+
+test("buildRecap returns null with nothing measured or when expired", () => {
+  const snap = {
+    place: "p", title: "t", fromWall: "2026-12-26T08:00", toWall: "2026-12-27T06:00",
+    rainMm: 40, snowCm: 0, iceMm: 0, gustKph: 60, savedMs: 0,
+    hours: [{ start: "2026-12-26T14:00", rainMm: 5, snowCm: 0, iceMm: 0, gustKph: 40 }],
+  };
+  assert.equal(recap.buildRecap(snap, [], Date.parse("2026-12-27T00:00:00Z")), null); // no past rows
+  assert.equal(recap.buildRecap(snap, [{ start: "2026-12-26T14:00", rainMm: 4, snowCm: 0, windGustKph: 41, condition: "rain" }], Date.parse("2026-12-29T00:00:00Z")), null); // expired
+});

@@ -37,8 +37,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const vectors = JSON.parse(readFileSync(path.join(here, "..", "..", "docs", "models", "storm-v2-vectors.json"), "utf8"));
 
 test("vectors file is the modelVersion the ports claim", () => {
-  assert.equal(vectors.modelVersion, "6");
-  assert.equal(vectors.closures.length, 10, "scenario set changed: regenerate and re-check the port");
+  assert.equal(vectors.modelVersion, "7");
+  assert.equal(vectors.closures.length, 12, "scenario set changed: regenerate and re-check the port");
   assert.equal(vectors.flood.length, 9, "flood scenario set changed: regenerate and re-check the port");
   assert.equal(vectors.outage.length, 9, "outage scenario set changed: regenerate and re-check the port");
 });
@@ -64,7 +64,7 @@ for (const scenario of vectors.closures) {
     const hours = input.hours.map(toInputHour);
     const morning = input.blackIce == null ? null : { blackIce: input.blackIce.toLowerCase() };
     const adjacent = (input.adjacentSnowCm ?? []).map((cm) => ({ snowCm: cm, iceMm: null }));
-    const outage = input.outage == null ? null : { level: input.outage };
+    const outage = input.outage == null ? null : { level: input.outage, factors: (input.outageKinds ?? []).map((k) => ({ kind: k.toLowerCase() })) };
 
     const school = schoolRisk(day, hours, morning, ZONE);
     assert.equal(school.score, expect.school.score, "school score");
@@ -186,10 +186,9 @@ const KOTLIN_CLOSURE_FACTOR = {
   COMMUTE_TEMP: "commute temperature softening the event",
   OVERNIGHT_PEAK: "storm peaking while the plow queue builds",
   EARLY_END: "storm finishing before dawn gives roads a head start",
-  WIND: "wind slowing or cutting bus runs",
   STORES_SNOW: "deep snow blocking lots and deliveries",
   BACK_TO_BACK: "back-to-back storm days: lots never fully cleared",
-  OUTAGE: "a likely power outage keeps staff and registers home",
+  OUTAGE: "a likely ice-or-snow outage keeps staff and registers home",
 };
 const KOTLIN_DRIVE_WINDOW = { MORNING: "Morning drive", EVENING: "Evening drive", TONIGHT: "Tonight" };
 const KOTLIN_DRIVE_VERDICT = {
@@ -288,7 +287,7 @@ test("StormV2Text.describe* sentences — verbatim, values formatted per unit sy
   assert.equal(describeClosure({ kind: "BLACK_ICE" }, us), "black ice likely on untreated roads");
   assert.equal(describeClosure({ kind: "COMMUTE_TEMP", value: -20 }, us), "bitter cold on the commute (-4 °F)");
   assert.equal(describeClosure({ kind: "COMMUTE_TEMP", value: 2 }, us), "a thawing commute (36 °F)");
-  assert.equal(describeClosure({ kind: "OUTAGE" }, us), "a likely power outage keeps staff and registers home");
+  assert.equal(describeClosure({ kind: "OUTAGE" }, us), "a likely ice-or-snow outage keeps staff and registers home");
   assert.equal(describeDrive({ kind: "SNOW_COVERED", value: 8 }, us), "3.1 in of snow on the roads");
   assert.equal(describeDrive({ kind: "HEAVY_RATE", value: 6 }, us), "snow at 2.4 in an hour, faster than plows");
   assert.equal(describeDrive({ kind: "BLOWING_SNOW", value: 65 }, us), "wind blowing snow, gusts 40 mph");

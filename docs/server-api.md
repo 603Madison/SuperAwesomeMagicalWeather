@@ -101,6 +101,13 @@ One call returning both, since NWS drives them from the same place:
   series (apparentTemperature, skyCover, quantitativePrecipitation, snowfallAmount,
   iceAccumulation, probabilityOfThunder), joined on `validTime` intervals like `GridData.kt`.
 - daily: `{forecast}` periods, night+day pairs merged into one entry.
+- `past` (optional): add `&past=N` (1..48) and the response gains a `past` array — the last N
+  complete hours before now, oldest first, from Open-Meteo's `past_days=2` hourly analysis
+  (`https://api.open-meteo.com/v1/forecast?...&past_days=1&forecast_days=1`). This powers the
+  web storm-card's post-storm recap; it is model analysis (an estimate of what fell), not a
+  station log — ACIS `/api/history` stays the source of truth for daily totals. Absent from
+  responses without the param. Cached separately from the plain forecast.
+  Entry: `{start,temperatureC,precipMm,snowCm,rainMm,windSpeedKph,windGustKph,windDirection,humidity,skyCover,condition}`.
 
 →
 ```json
@@ -174,6 +181,16 @@ USGS (mobile `Water.kt`): `https://api.waterdata.usgs.gov/ogcapi/v0/collections/
 for the nearest two gages. Sorted by distance, max 6.
 → `{"gages":[{"id":"02215000","name":"HICKEY RUN AT ATHENS","distanceKm":4.1,"stageM":1.82,"stageChange6hM":0.05,"dischargeCms":3.4,"waterTempC":8.9,"observedAt":"2026-12-18T22:45:00Z"},...]}`
 Cache 1 h.
+
+### GET /api/outages?lat=&lon=&town=
+Utility outage counts for the storm card's live row (the owner: "% and number of people out of
+power in your town"). No official keyless API exists, so the server reads the same public feed
+the utility's own map polls — today Eversource's stats servlet (`https://in.eversource.com/PowerPortalRestServlet/getStats?format=json`,
+override with `SAMW_EVERSOURCE_OUTAGES_URL`), fetched with browser-like headers. The parser is
+schema-tolerant (recursive name+count scan); any miss, block or non-territory place answers
+`{"supported":false,"note":"..."}` with a 200 — the UI simply drops the row.
+→ `{"supported":true,"utility":"Eversource","town":"Barrington","customersOut":12,"customersTotal":9600,"percent":0.13,"regions":[{"name":"Barrington","customersOut":12,"customersTotal":9600}],"nearby":[{"name":"Portsmouth","customersOut":340,"customersTotal":41000}],"note":null,"fetchedAt":"2026-12-28T01:00:00Z"}`
+Cache 5 min per place+town.
 
 ### GET /api/pollen?lat=&lon=
 Only with `SAMW_POLLEN_KEY` (Google Pollen, header `X-Goog-Api-Key`):
@@ -271,6 +288,7 @@ Params: `var` one of `wind`, `gusts`, `temp`, `rh`, `pressure`, `clouds`;
 | `SAMW_OWM_KEY` | unset | OpenWeatherMap key → fallback source outside NWS coverage (mobile parity) |
 | `SAMW_AIRNOW_KEY` | unset | AirNow API key → preferred air-quality source |
 | `SAMW_POLLEN_KEY` | unset | Google Pollen key → the Outlook pollen card (hidden without it) |
+| `SAMW_EVERSOURCE_OUTAGES_URL` | Eversource stats servlet | Override for `/api/outages` when the utility moves its feed |
 | `SAMW_WEEWX_URL` | unset | WeeWX / weather-station URL → preferred current-conditions source (mobile parity) |
 | `SAMW_WEEWX_AUTH` | `none` | `none` \| `basic` \| `bearer` \| `header` (same modes as the mobile client) |
 | `SAMW_WEEWX_USER`, `SAMW_WEEWX_SECRET`, `SAMW_WEEWX_HEADER` | unset | Credentials, and the header name for `header` auth |

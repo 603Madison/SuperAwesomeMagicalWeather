@@ -5,7 +5,7 @@ import { api } from "./api";
 import type { PaletteId } from "./theme";
 import type {
   AirResponse, AuroraResponse, Current, FieldVar, ForecastResponse, HistoryResponse, Meta, Nowcast,
-  PlaceInfo, PollenResponse, RadarFrames, RiversResponse, TidesResponse, WeatherAlertItem,
+  PlaceInfo, PollenResponse, OutageResponse, RadarFrames, RiversResponse, TidesResponse, WeatherAlertItem,
 } from "./types";
 
 /**
@@ -168,7 +168,7 @@ export interface RailTemp {
  *   an "old data" note in its card header.
  */
 const CRITICAL = ["place", "current", "forecast", "alerts"] as const;
-const AUXILIARY = ["nowcast", "air", "aurora", "radar", "history", "rivers", "tides", "pollen"] as const;
+const AUXILIARY = ["nowcast", "air", "aurora", "radar", "history", "rivers", "outages", "tides", "pollen"] as const;
 const SLICES = [...CRITICAL, ...AUXILIARY] as const;
 export type Slice = (typeof SLICES)[number];
 export type AuxSlice = (typeof AUXILIARY)[number];
@@ -214,6 +214,8 @@ interface WeatherState {
   meta: Meta | null;
   history: HistoryResponse | null;
   rivers: RiversResponse | null;
+  /** Utility outage counts for the storm card's live row; null = the feed wasn't available. */
+  outages: OutageResponse | null;
   tides: TidesResponse | null;
   pollen: PollenResponse | null;
   railTemps: Record<string, RailTemp>;
@@ -247,6 +249,7 @@ export const useWeather = create<WeatherState>()((set, get) => ({
   meta: null,
   history: null,
   rivers: null,
+  outages: null,
   tides: null,
   pollen: null,
   railTemps: {},
@@ -273,7 +276,7 @@ export const useWeather = create<WeatherState>()((set, get) => ({
     const results = await Promise.allSettled([
       api.place(lat, lon), api.current(lat, lon), api.forecast(lat, lon), api.alerts(lat, lon),
       api.nowcast(lat, lon), api.air(lat, lon), api.aurora(), api.radarTimes(),
-      api.history(lat, lon), api.rivers(lat, lon), api.tides(lat, lon), api.pollen(lat, lon),
+      api.history(lat, lon), api.rivers(lat, lon), api.outages(lat, lon, get().place?.city ?? null), api.tides(lat, lon), api.pollen(lat, lon),
     ]);
     if (get().requestKey !== key) return; // someone switched places mid-flight; theirs wins
     const prev = get();
@@ -310,8 +313,9 @@ export const useWeather = create<WeatherState>()((set, get) => ({
       radar: slice(7, prev.radar),
       history: slice(8, prev.history),
       rivers: slice(9, prev.rivers),
-      tides: slice(10, prev.tides),
-      pollen: slice(11, prev.pollen),
+      outages: slice(10, prev.outages),
+      tides: slice(11, prev.tides),
+      pollen: slice(12, prev.pollen),
     });
     if (get().meta === null) {
       void api.meta().then((meta) => set({ meta })).catch(() => { /* the footer just won't show a version */ });
@@ -329,7 +333,7 @@ export const useWeather = create<WeatherState>()((set, get) => ({
     const [lat, lon] = key.split(",").map(Number);
     const results = await Promise.allSettled([
       api.nowcast(lat, lon), api.air(lat, lon), api.aurora(), api.radarTimes(),
-      api.history(lat, lon), api.rivers(lat, lon), api.tides(lat, lon), api.pollen(lat, lon),
+      api.history(lat, lon), api.rivers(lat, lon), api.outages(lat, lon, get().place?.city ?? null), api.tides(lat, lon), api.pollen(lat, lon),
     ]);
     if (get().requestKey !== key || get().lastKey !== key) return; // superseded mid-flight
     const nowMs = Date.now();

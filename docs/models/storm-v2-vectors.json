@@ -1,6 +1,6 @@
 {
-    "modelVersion": "6",
-    "comment": "Golden inputs/outputs for closures + drive-ability + flood risk + outage risk (issue #26, the flood chip, and the 2026-12-25 + 2026-12-27 \"too sensitive\" recalibrations). core StormV2VectorsTest and web/test/storm-v2.test.mjs both assert against this file; regenerate deliberately with -Psamw.genVectors=true.",
+    "modelVersion": "7",
+    "comment": "Golden inputs/outputs for closures + drive-ability + flood risk + outage risk (issue #26, the flood chip, and the 2026-12-25 + 2026-12-27 recalibrations + the 2026-12-28 wind-out-of-closures rule). core StormV2VectorsTest and web/test/storm-v2.test.mjs both assert against this file; regenerate deliberately with -Psamw.genVectors=true.",
     "closures": [
         {
             "name": "quiet dry day",
@@ -48,7 +48,8 @@
                 "blackIce": null,
                 "frost": null,
                 "adjacentSnowCm": [],
-                "outage": null
+                "outage": null,
+                "outageKinds": []
             },
             "expect": {
                 "school": {
@@ -119,7 +120,8 @@
                 "blackIce": null,
                 "frost": null,
                 "adjacentSnowCm": [],
-                "outage": null
+                "outage": null,
+                "outageKinds": []
             },
             "expect": {
                 "school": {
@@ -198,7 +200,8 @@
                 "blackIce": null,
                 "frost": null,
                 "adjacentSnowCm": [],
-                "outage": null
+                "outage": null,
+                "outageKinds": []
             },
             "expect": {
                 "school": {
@@ -250,7 +253,8 @@
                 "blackIce": "LIKELY",
                 "frost": "LIKELY",
                 "adjacentSnowCm": [],
-                "outage": null
+                "outage": null,
+                "outageKinds": []
             },
             "expect": {
                 "school": {
@@ -306,7 +310,8 @@
                 "blackIce": null,
                 "frost": null,
                 "adjacentSnowCm": [],
-                "outage": null
+                "outage": null,
+                "outageKinds": []
             },
             "expect": {
                 "school": {
@@ -361,7 +366,8 @@
                 "blackIce": null,
                 "frost": null,
                 "adjacentSnowCm": [],
-                "outage": null
+                "outage": null,
+                "outageKinds": []
             },
             "expect": {
                 "school": {
@@ -411,7 +417,8 @@
                 "adjacentSnowCm": [
                     12.0
                 ],
-                "outage": null
+                "outage": null,
+                "outageKinds": []
             },
             "expect": {
                 "school": {
@@ -468,7 +475,8 @@
                 "blackIce": null,
                 "frost": null,
                 "adjacentSnowCm": [],
-                "outage": null
+                "outage": null,
+                "outageKinds": []
             },
             "expect": {
                 "school": {
@@ -519,7 +527,8 @@
                 "blackIce": null,
                 "frost": null,
                 "adjacentSnowCm": [],
-                "outage": null
+                "outage": null,
+                "outageKinds": []
             },
             "expect": {
                 "school": {
@@ -568,7 +577,8 @@
                 "blackIce": null,
                 "frost": null,
                 "adjacentSnowCm": [],
-                "outage": "HIGH"
+                "outage": "HIGH",
+                "outageKinds": []
             },
             "expect": {
                 "school": {
@@ -581,6 +591,133 @@
                     ]
                 },
                 "stores": {
+                    "score": 0,
+                    "band": "NONE",
+                    "factors": []
+                },
+                "drive": {
+                    "levels": [
+                        4,
+                        3
+                    ],
+                    "windows": [
+                        {
+                            "name": "MORNING",
+                            "level": 3
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "name": "windy lots: gust outage does not close stores",
+            "input": {
+                "dayDate": "2026-12-09",
+                "pop": 90,
+                "hours": [
+                    {
+                        "t": "2026-12-08T22:00:00Z",
+                        "tempC": -5.0,
+                        "snowCm": 6.0,
+                        "windKph": null,
+                        "gustKph": null
+                    },
+                    {
+                        "t": "2026-12-09T00:00:00Z",
+                        "tempC": -5.0,
+                        "snowCm": 6.0,
+                        "windKph": null,
+                        "gustKph": null
+                    },
+                    {
+                        "t": "2026-12-09T12:00:00Z",
+                        "tempC": -4.0,
+                        "windKph": 70.0,
+                        "gustKph": 95.0
+                    }
+                ],
+                "blackIce": null,
+                "frost": null,
+                "adjacentSnowCm": [],
+                "outage": "HIGH",
+                "outageKinds": [
+                    "GUSTS"
+                ]
+            },
+            "expect": {
+                "school": {
+                    "score": 24,
+                    "band": "NONE",
+                    "factors": [
+                        "SNOW_BY_COMMUTE",
+                        "EARLY_END"
+                    ]
+                },
+                "stores": {
+                    "score": 0,
+                    "band": "NONE",
+                    "factors": []
+                },
+                "drive": {
+                    "levels": [
+                        4,
+                        4,
+                        3
+                    ],
+                    "windows": [
+                        {
+                            "name": "MORNING",
+                            "level": 3
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "name": "icy lots: ice outage does close stores",
+            "input": {
+                "dayDate": "2026-12-09",
+                "pop": 90,
+                "hours": [
+                    {
+                        "t": "2026-12-08T22:00:00Z",
+                        "tempC": -5.0,
+                        "snowCm": 6.0,
+                        "windKph": null,
+                        "gustKph": null
+                    },
+                    {
+                        "t": "2026-12-09T00:00:00Z",
+                        "tempC": -5.0,
+                        "snowCm": 6.0,
+                        "windKph": null,
+                        "gustKph": null
+                    },
+                    {
+                        "t": "2026-12-09T12:00:00Z",
+                        "tempC": -4.0,
+                        "windKph": 70.0,
+                        "gustKph": 95.0
+                    }
+                ],
+                "blackIce": null,
+                "frost": null,
+                "adjacentSnowCm": [],
+                "outage": "HIGH",
+                "outageKinds": [
+                    "ICE"
+                ]
+            },
+            "expect": {
+                "school": {
+                    "score": 24,
+                    "band": "NONE",
+                    "factors": [
+                        "SNOW_BY_COMMUTE",
+                        "EARLY_END"
+                    ]
+                },
+                "stores": {
                     "score": 15,
                     "band": "NONE",
                     "factors": [
@@ -589,6 +726,7 @@
                 },
                 "drive": {
                     "levels": [
+                        4,
                         4,
                         3
                     ],

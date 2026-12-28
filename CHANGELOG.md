@@ -5,6 +5,16 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.11.8] - 2026-12-28
+
+### Added
+- **The storm card is now the A2 dashboard** (owner mockup approval): a countdown header, the unboxed stats line (rain/snow/ice, peak gust *and when*, heaviest hour, hours-over-40), one SVG curve that stacks the hourly precipitation bars under a continuous gust line with begin/now/end markers, three data-derived "what to expect" sentences, and risk meters showing each verdict with its 0–100 score bar (tap for the same why-lists).
+- **A live utility-outage row** — the feature the owner asked for: "% and number of people out of power in your town." New `/api/outages` reads the same public feed Eversource's own map polls (Eversource territory: the seacoast and western NH), best-effort and schema-tolerant, cached 5 minutes, degrading silently when a utility reshuffles its JSON. Counts are the utility's, refreshed on their cadence.
+- **The storm tracker persists for a day after a storm** and shows history (owner: "make it persist for a day or so after the storm, and show historical information"). New `/api/forecast?past=N` returns the hours *behind* now (Open-Meteo analysis — labelled as estimates, not station logs); the card snapshots itself to localStorage while live and, once the trigger lapses, returns for ~36 h as a "Storm passed" recap of what actually fell versus what was forecast.
+
+### Changed
+- **Gusts no longer cause delays or closures** (owner: "gusts should not cause delays and closings, that is inaccurate"). The school model's 25-mph wind term is gone entirely, and the stores model's outage bonus now only counts when the outage's own cause is ice/snow weight — not a windy day that happens to knock a line down. Wind was the last non-precipitation factor in closures; golden vectors (model 7) add pin cases for both sides of the stores gate.
+
 ## [2.11.7] - 2026-12-28
 
 ### Changed

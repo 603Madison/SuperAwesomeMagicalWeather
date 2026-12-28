@@ -9,7 +9,7 @@
 // (`h.snowMm / 10.0`). This port works in cm directly — the same physical amounts, one multiply
 // fewer. Ice stays mm, temperature °C, wind km/h, exactly as the contract sends them.
 
-import { levelRank, type Likelihood, type OutageLevel } from "./hazards";
+import { levelRank, type Likelihood, type OutageFactorKind, type OutageLevel } from "./hazards";
 import { addDays, wallToEpoch } from "./time";
 
 /** Which doors we are predicting (ClosureTier). */
@@ -26,7 +26,6 @@ export type ClosureFactorKind =
   | "COMMUTE_TEMP"
   | "OVERNIGHT_PEAK"
   | "EARLY_END"
-  | "WIND"
   | "STORES_SNOW"
   | "BACK_TO_BACK"
   | "OUTAGE";
@@ -84,6 +83,9 @@ export interface ClosureMorning {
 /** OutageRisk (lib/hazards.ts) — Closures only reads the level. */
 export interface ClosureOutage {
   level: OutageLevel;
+  /** OutageEstimator's causes; the stores term only stands when one is ice/snow weight
+   * (owner 2026-12-28: gusts must not close anything, not even by proxy). */
+  factors?: { kind: OutageFactorKind }[];
 }
 
 /** Closures.school — the school/government call for [day]'s morning. */
@@ -141,11 +143,8 @@ export function schoolRisk(
     score *= 0.7; // done before dawn: roads drain or get treated first
     factors.push({ kind: "EARLY_END", value: null });
   }
-  const wind = facts.commuteWindKph;
-  if (wind != null && wind >= 40) {
-    score += 10;
-    factors.push({ kind: "WIND", value: wind });
-  }
+  // 2026-12-28 (owner: "gusts should not cause delays and closings"): wind left the closure
+  // model entirely — schools close for snow and ice, not drafts. Mirrors Closures.kt.
   // Low confidence in the precipitation itself softens the call, like the app's ranges.
   const chance = day.pop;
   if (chance != null && chance < 60) score *= 0.5 + chance / 120;
@@ -187,7 +186,11 @@ export function storesRisk(
     score *= 1.1;
     factors.push({ kind: "BACK_TO_BACK", value: null });
   }
-  if (outage != null && levelRank[outage.level] >= levelRank.HIGH) {
+  if (outage != null && levelRank[outage.level] >= levelRank.HIGH &&
+    // 2026-12-28 (owner): gust-driven outages must not close stores either — the outage term
+    // stands only when the outage model's own factors say the cause is weight on the lines.
+    (outage.factors ?? []).some((x) => x.kind === "ice" || x.kind === "wet_snow" || x.kind === "snow")
+  ) {
     score += 15; // staff can't get in; registers need power
     factors.push({ kind: "OUTAGE", value: null });
   }
@@ -220,7 +223,6 @@ export interface CommuteFacts {
   snowInCommuteCm: number;
   iceMm: number;
   commuteTempC: number | null;
-  commuteWindKph: number | null;
   peakInOvernightWindow: boolean;
   overByDawn: boolean;
 }
@@ -246,7 +248,6 @@ export function commuteFacts(day: ClosureDay, hours: ClosureHour[], zone: string
   let inWindow = 0;
   let ice = 0;
   let coldest: number | null = null;
-  let wind: number | null = null;
   let peakAt: number | null = null;
   let peakCm = 0;
   let lastSnowy: number | null = null;
@@ -257,7 +258,6 @@ export function commuteFacts(day: ClosureDay, hours: ClosureHour[], zone: string
     if (t >= windowStart && t < windowEnd) {
       inWindow += snowCm;
       if (h.temperatureC != null) coldest = coldest == null || h.temperatureC < coldest ? h.temperatureC : coldest;
-      if (h.windSpeedKph != null) wind = wind == null || h.windSpeedKph > wind ? h.windSpeedKph : wind;
     }
     if (t >= pileStart && t <= windowEnd) ice += h.iceMm ?? 0;
     if (snowCm > 0) {
@@ -275,7 +275,6 @@ export function commuteFacts(day: ClosureDay, hours: ClosureHour[], zone: string
     snowInCommuteCm: inWindow,
     iceMm: ice,
     commuteTempC: coldest,
-    commuteWindKph: wind,
     peakInOvernightWindow: overnightPeak,
     overByDawn,
   };

@@ -61,6 +61,9 @@ class StormV2VectorsTest {
         val frost: Likelihood? = null,
         val adjacentSnowCm: List<Double> = emptyList(),
         val outage: OutageLevel? = null,
+        /** Kinds for the stubbed outage's factors (OutageFactor names) — the stores OUTAGE term
+         * only counts ice/snow causes (owner 2026-12-28: gusts must not close anything). */
+        val outageKinds: List<String> = emptyList(),
     )
 
     // Deliberate spread: quiet, plowable, school-shutting, glaze, melting, low confidence,
@@ -113,6 +116,19 @@ class StormV2VectorsTest {
             Hour("2026-12-09T10:00:00Z", -6.0, snowCm = 7.0), // 5 AM local
             Hour("2026-12-09T12:30:00Z", -6.0, snowCm = 2.0), // 7:30 AM commute
         ), outage = OutageLevel.HIGH),
+        // The 2026-12-28 gate, both sides: 12 cm already in the lots, an outage risk that is
+        // HIGH from wind alone (GUSTS) must not add the stores term...
+        Scenario("windy lots: gust outage does not close stores", "2026-12-09", 90, listOf(
+            Hour("2026-12-08T22:00:00Z", -5.0, snowCm = 6.0),
+            Hour("2026-12-09T00:00:00Z", -5.0, snowCm = 6.0),
+            Hour("2026-12-09T12:00:00Z", -4.0, windKph = 70.0, gustKph = 95.0),
+        ), outage = OutageLevel.HIGH, outageKinds = listOf("GUSTS")),
+        // ...while the identical day whose outage is caused by ICE weight does.
+        Scenario("icy lots: ice outage does close stores", "2026-12-09", 90, listOf(
+            Hour("2026-12-08T22:00:00Z", -5.0, snowCm = 6.0),
+            Hour("2026-12-09T00:00:00Z", -5.0, snowCm = 6.0),
+            Hour("2026-12-09T12:00:00Z", -4.0, windKph = 70.0, gustKph = 95.0),
+        ), outage = OutageLevel.HIGH, outageKinds = listOf("ICE")),
     )
 
     /** Flood inputs: liquid totals on the day, heaviest hours, 7 antecedent observed days, alerts, gauge. */
@@ -210,8 +226,8 @@ class StormV2VectorsTest {
     fun generateWhenAsked() {
         if (System.getProperty("samw.genVectors") != "true") return
         val root = buildJsonObject {
-            put("modelVersion", "6")
-            put("comment", "Golden inputs/outputs for closures + drive-ability + flood risk + outage risk (issue #26, the flood chip, and the 2026-12-25 + 2026-12-27 \"too sensitive\" recalibrations). " +
+            put("modelVersion", "7")
+            put("comment", "Golden inputs/outputs for closures + drive-ability + flood risk + outage risk (issue #26, the flood chip, and the 2026-12-25 + 2026-12-27 recalibrations + the 2026-12-28 wind-out-of-closures rule). " +
                 "core StormV2VectorsTest and web/test/storm-v2.test.mjs both assert against this " +
                 "file; regenerate deliberately with -Psamw.genVectors=true.")
             putJsonArray("closures") {
@@ -319,7 +335,9 @@ class StormV2VectorsTest {
                 DailyForecast(LocalDate.parse(s.dayDate).plusDays(1), "adj", null, null,
                     WeatherCondition.OVERCAST, true, null, 80, snowMm = it * 10.0)
             },
-            s.outage?.let { OutageRisk(it, 50, emptyList()) }, morning, zone,
+            s.outage?.let { lvl ->
+                OutageRisk(lvl, 50, s.outageKinds.map { app.northvane.core.model.OutageFactor(app.northvane.core.model.OutageFactor.Kind.valueOf(it)) })
+            }, morning, zone,
         )
         val report = DriveAbility.report(LocalDate.parse(s.dayDate), hours, zone)
         return buildJsonObject {
@@ -372,6 +390,7 @@ class StormV2VectorsTest {
             put("frost", if (rime == null) JsonNull else JsonPrimitive(rime))
             putJsonArray("adjacentSnowCm") { neighbours.forEach { add(JsonPrimitive(it)) } }
             put("outage", if (grid == null) JsonNull else JsonPrimitive(grid))
+            putJsonArray("outageKinds") { outageKinds.forEach { add(JsonPrimitive(it)) } }
         }
     }
 

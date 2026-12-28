@@ -39,10 +39,9 @@ object StormV2Text {
         ClosureFactor.Kind.COMMUTE_TEMP -> "commute temperature softening the event"
         ClosureFactor.Kind.OVERNIGHT_PEAK -> "storm peaking while the plow queue builds"
         ClosureFactor.Kind.EARLY_END -> "storm finishing before dawn gives roads a head start"
-        ClosureFactor.Kind.WIND -> "wind slowing or cutting bus runs"
         ClosureFactor.Kind.STORES_SNOW -> "deep snow blocking lots and deliveries"
         ClosureFactor.Kind.BACK_TO_BACK -> "back-to-back storm days: lots never fully cleared"
-        ClosureFactor.Kind.OUTAGE -> "a likely power outage keeps staff and registers home"
+        ClosureFactor.Kind.OUTAGE -> "a likely ice-or-snow outage keeps staff and registers home"
     }
 
     /** Drive-ability window names for the roll-up pills. */
@@ -124,10 +123,9 @@ object StormV2Text {
             else "a thawing commute (${f.temperature(factor.value)})"
         ClosureFactor.Kind.OVERNIGHT_PEAK -> "storm peaking while the plow queue builds"
         ClosureFactor.Kind.EARLY_END -> "storm finishing before dawn gives roads a head start"
-        ClosureFactor.Kind.WIND -> "wind to ${f.windSpeed(factor.value)} slowing bus runs"
         ClosureFactor.Kind.STORES_SNOW -> "${f.snow(cmToMm(factor.value))} of snow in the lots"
         ClosureFactor.Kind.BACK_TO_BACK -> "back-to-back storm days: lots never fully cleared"
-        ClosureFactor.Kind.OUTAGE -> "a likely power outage keeps staff and registers home"
+        ClosureFactor.Kind.OUTAGE -> "a likely ice-or-snow outage keeps staff and registers home"
     }
 
     /** Short rungs for panel TITLES ("Morning drive: Poor"); the sentence goes in the body. */

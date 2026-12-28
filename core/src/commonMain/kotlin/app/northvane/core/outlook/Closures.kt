@@ -17,7 +17,8 @@ import kotlin.math.roundToInt
  * actually fail.
  *
  * Scores are 0–100 against the morning commute (6:30–8:30 local), from the overnight snowfall,
- * ice, and how cold and windy the commute itself is. The web port (web/src/lib/closures.ts)
+ * ice, and how cold the commute is. Wind is not an input: buses run in wind, not under it
+ * (owner, 2026-12-28). The web port (web/src/lib/closures.ts)
  * must match this file case for case: golden vectors in docs/models/storm-v2-vectors.json are
  * asserted by BOTH suites (ClosuresTest here, web/test/storm-v2.test.mjs there).
  */
@@ -38,7 +39,6 @@ data class ClosureFactor(val kind: Kind, val value: Double? = null) {
         COMMUTE_TEMP,
         OVERNIGHT_PEAK,
         EARLY_END,
-        WIND,
         STORES_SNOW,
         BACK_TO_BACK,
         OUTAGE,
@@ -111,11 +111,8 @@ object Closures {
             score *= 0.7 // done before dawn: roads drain or get treated first
             factors += ClosureFactor(ClosureFactor.Kind.EARLY_END)
         }
-        val wind = facts.commuteWindKph
-        if (wind != null && wind >= 40) {
-            score += 10.0
-            factors += ClosureFactor(ClosureFactor.Kind.WIND, wind)
-        }
+        // 2026-12-28 (owner: "gusts should not cause delays and closings, that is inaccurate"):
+        // wind left the closure model entirely — schools close for snow and ice, not drafts.
         // Low confidence in the precipitation itself softens the call, like the app's ranges.
         val chance = day.precipitationChance
         if (chance != null && chance < 60) score *= 0.5 + chance / 120.0
@@ -148,7 +145,14 @@ object Closures {
             score *= 1.1
             factors += ClosureFactor(ClosureFactor.Kind.BACK_TO_BACK)
         }
-        if (outage != null && outage.level >= OutageLevel.HIGH) {
+        if (outage != null && outage.level >= OutageLevel.HIGH &&
+            // 2026-12-28 (owner): gust-driven outages must not close stores either — the back
+            // door the school fix would otherwise leave open. The outage term stands only when
+            // the outage's own model says the cause is weight on the lines: ice or snow.
+            outage.factors.any { it.kind == app.northvane.core.model.OutageFactor.Kind.ICE ||
+                it.kind == app.northvane.core.model.OutageFactor.Kind.WET_SNOW ||
+                it.kind == app.northvane.core.model.OutageFactor.Kind.SNOW }
+        ) {
             score += 15.0 // staff can't get in; registers need power
             factors += ClosureFactor(ClosureFactor.Kind.OUTAGE)
         }
@@ -183,7 +187,6 @@ object Closures {
         val snowInCommuteCm: Double,
         val iceMm: Double,
         val commuteTempC: Double?,
-        val commuteWindKph: Double?,
         val peakInOvernightWindow: Boolean,
         val overByDawn: Boolean,
     ) {
@@ -203,7 +206,6 @@ object Closures {
                 var inWindow = 0.0
                 var ice = 0.0
                 var coldest: Double? = null
-                var wind: Double? = null
                 var peakAt: Instant? = null
                 var peakCm = 0.0
                 var lastSnowy: Instant? = null
@@ -216,7 +218,6 @@ object Closures {
                     if (!t.isBefore(windowStart) && t.isBefore(windowEnd)) {
                         inWindow += snowCm
                         h.temperatureC?.let { coldest = if (coldest == null || it < coldest!!) it else coldest }
-                        h.windSpeedKph?.let { wind = if (wind == null || it > wind!!) it else wind }
                     }
                     if (!t.isBefore(pileStart) && !t.isAfter(windowEnd)) ice += h.iceMm ?: 0.0
                     if (snowCm > 0) {
@@ -229,7 +230,7 @@ object Closures {
                 }
                 val overnightPeak = peakAt != null && !peakAt.isBefore(peakFrom) && peakAt.isBefore(peakTo)
                 val overByDawn = lastSnowy == null || lastSnowy.isBefore(dawn)
-                return CommuteFacts(by, inWindow, ice, coldest, wind, overnightPeak, overByDawn)
+                return CommuteFacts(by, inWindow, ice, coldest, overnightPeak, overByDawn)
             }
         }
     }

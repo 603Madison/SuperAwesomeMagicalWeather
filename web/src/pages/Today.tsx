@@ -45,6 +45,7 @@ export function Today({ onSearch }: { onSearch: () => void }) {
   const meta = useWeather((s) => s.meta);
   const history = useWeather((s) => s.history);
   const rivers = useWeather((s) => s.rivers);
+  const outages = useWeather((s) => s.outages);
   const tides = useWeather((s) => s.tides);
   const pollen = useWeather((s) => s.pollen);
   const loading = useWeather((s) => s.loading);
@@ -127,7 +128,8 @@ export function Today({ onSearch }: { onSearch: () => void }) {
             not buried in the side rail. Quiet days fall back to the totals card in place. */}
         {forecast && (
           <StormCard2 hourly={forecast.hourly} daily={forecast.daily} alerts={alerts} history={history}
-            rivers={rivers} f={f} timeZone={zone} />
+            rivers={rivers} past={forecast.past} outages={outages} placeKey={home ? `${home.lat},${home.lon}` : null}
+            f={f} timeZone={zone} />
         )}
         <div className="today-subgrid">
           {forecast && <HourlyTable hourly={forecast.hourly} f={f} timeZone={zone} />}

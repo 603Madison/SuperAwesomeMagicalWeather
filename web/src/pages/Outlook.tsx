@@ -41,6 +41,7 @@ export function Outlook() {
   const forecast = useWeather((s) => s.forecast);
   const history = useWeather((s) => s.history);
   const rivers = useWeather((s) => s.rivers);
+  const outages = useWeather((s) => s.outages);
   const tides = useWeather((s) => s.tides);
   const pollen = useWeather((s) => s.pollen);
   const alerts = useWeather((s) => s.alerts);
@@ -100,7 +101,8 @@ export function Outlook() {
     homeGroup.push(
       <div key="storm2" className="col-12">
         <StormCard2 hourly={forecast.hourly} daily={forecast.daily} alerts={alerts} history={history}
-          rivers={rivers} f={f} timeZone={zone} fallback={false} />
+          rivers={rivers} past={forecast.past} outages={outages} placeKey={home ? `${home.lat},${home.lon}` : null}
+          f={f} timeZone={zone} fallback={false} />
       </div>,
     );
   }

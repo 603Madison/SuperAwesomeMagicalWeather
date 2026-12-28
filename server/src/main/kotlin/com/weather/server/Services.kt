@@ -40,6 +40,8 @@ object CacheTtl {
     const val FORECAST_MS = 10L * 60 * 1000
     const val CURRENT_MS = 10L * 60 * 1000
     const val ALERTS_MS = 5L * 60 * 1000
+    /** Utility outage counts (/api/outages): the maps refresh on their own minutes-scale cadence. */
+    const val OUTAGES_MS = 5L * 60 * 1000
     const val NOWCAST_MS = 5L * 60 * 1000
     const val AIR_MS = 30L * 60 * 1000
     const val AURORA_MS = 3L * 60 * 60 * 1000
