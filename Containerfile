@@ -11,7 +11,7 @@ COPY web/ ./
 RUN npm run build
 
 # The server (Java bytecode, so also built once).
-FROM --platform=$BUILDPLATFORM docker.io/library/eclipse-temurin:21-jdk AS server
+FROM --platform=$BUILDPLATFORM docker.io/library/eclipse-temurin:25-jdk AS server
 WORKDIR /src
 # Leaves the Android/wear/desktop modules out of the build: they need the Android SDK.
 ENV SAMW_SERVER_ONLY=1
@@ -23,7 +23,7 @@ COPY server/ server/
 COPY --from=web /src/web/dist web/dist
 RUN --mount=type=cache,target=/root/.gradle ./gradlew --no-daemon -Dorg.gradle.jvmargs=-Xmx1g :server:installDist
 
-FROM docker.io/library/eclipse-temurin:21-jre-alpine
+FROM docker.io/library/eclipse-temurin:25-jre-alpine
 RUN apk add --no-cache tini \
     && addgroup -S -g 1000 samw && adduser -S -D -H -u 1000 -G samw samw \
     && mkdir -p /data && chown samw:samw /data && chmod 700 /data
