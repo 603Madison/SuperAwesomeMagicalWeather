@@ -5,6 +5,16 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.11.10] - 2026-12-28
+
+An urgent fix for alerts, released on its own during the Dec 28 storm.
+
+### Fixed
+- **"No active alerts" while alerts were in effect.** When weather.gov's alert service failed (it answered every request with an error during the storm), the app treated the failure as "no alerts", and a refresh that failed outright left an old snapshot on screen as if it were current. Now:
+  - When weather.gov doesn't answer, alerts come from the Iowa Environmental Mesonet's copy of the National Weather Service's warnings, watches and advisories, marked as such (without their full text).
+  - If that fails too, Alerts, Today, Mini and the watch say **"Couldn't check alerts"** and keep the last known alerts that haven't ended. Alerts last checked more than 75 minutes ago count as unchecked.
+  - One event is never notified twice when the source changes, and "No active alerts" names your place rather than the Weather Service's nearest town.
+
 ## [2.11.9] - 2026-12-28
 
 ### Added
