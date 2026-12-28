@@ -276,10 +276,19 @@ export const useWeather = create<WeatherState>()((set, get) => ({
     // A fresh request owns the schedule: cancel any pending auto-refresh and auxiliary retry.
     clearScheduled();
     set({ loading: true, requestKey: key });
+    // The outage feed is keyed by town, so it waits for THIS place's reverse-geocode answer:
+    // on a place switch get().place is still the previous place, whose town would be wrong.
+    // If /api/place fails, only a same-place refresh may reuse the town already on screen.
+    const placeReq = api.place(lat, lon);
+    const sameTown = get().lastKey === key ? get().place?.city ?? null : null;
+    const outagesReq = placeReq.then(
+      (info) => api.outages(lat, lon, info.city ?? null),
+      () => api.outages(lat, lon, sameTown),
+    );
     const results = await Promise.allSettled([
-      api.place(lat, lon), api.current(lat, lon), api.forecast(lat, lon), api.alerts(lat, lon),
+      placeReq, api.current(lat, lon), api.forecast(lat, lon), api.alerts(lat, lon),
       api.nowcast(lat, lon), api.air(lat, lon), api.aurora(), api.radarTimes(),
-      api.history(lat, lon), api.rivers(lat, lon), api.outages(lat, lon, get().place?.city ?? null), api.tides(lat, lon), api.pollen(lat, lon),
+      api.history(lat, lon), api.rivers(lat, lon), outagesReq, api.tides(lat, lon), api.pollen(lat, lon),
     ]);
     if (get().requestKey !== key) return; // someone switched places mid-flight; theirs wins
     const prev = get();
