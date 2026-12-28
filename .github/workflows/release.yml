@@ -79,11 +79,19 @@ jobs:
             echo "::error::$TAG doesn't match versionName $VERSION_NAME in app/build.gradle.kts"
             exit 1
           fi
-          # F-Droid shows the changelog for each version code from the fastlane folders.
+          # F-Droid shows the changelog for each version code from the fastlane folders, and
+          # rejects (or cuts) one longer than 500 characters.
           VERSION_CODE=$(sed -n 's/.*versionCode = \([0-9]*\).*/\1/p' app/build.gradle.kts)
           for dir in fastlane mini/fastlane wear/fastlane; do
-            if [ -d "$dir" ] && [ ! -s "$dir/metadata/android/en-US/changelogs/$VERSION_CODE.txt" ]; then
-              echo "::error::Add $dir/metadata/android/en-US/changelogs/$VERSION_CODE.txt (the F-Droid changelog)"
+            [ -d "$dir" ] || continue
+            changelog="$dir/metadata/android/en-US/changelogs/$VERSION_CODE.txt"
+            if [ ! -s "$changelog" ]; then
+              echo "::error::Add $changelog (the F-Droid changelog)"
+              exit 1
+            fi
+            chars=$(LC_ALL=C.UTF-8 wc -m < "$changelog")
+            if [ "$chars" -gt 500 ]; then
+              echo "::error::$changelog is $chars characters; F-Droid allows 500"
               exit 1
             fi
           done
@@ -106,6 +114,24 @@ jobs:
           # The Wear OS app only exists from 2.3.0 on; older releases are rebuilt without it.
           WEAR_TASKS=$([ -d wear ] && echo ":wear:testDebugUnitTest :wear:lintDebug" || true)
           ./gradlew --no-daemon :core:jvmTest :app:testDebugUnitTest :app:lintDebug :mini:testDebugUnitTest :mini:lintDebug $WEAR_TASKS
+
+      # The server and its web app ship in the same release (the image job below), so they're
+      # checked here too, with ci.yml's server-and-web commands, before anything is published.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        if: hashFiles('web/package-lock.json') != ''
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Web app tests and build
+        if: hashFiles('web/package-lock.json') != ''
+        working-directory: web
+        run: npm ci --no-audit --no-fund && npm test && npm run build
+      - name: Server tests
+        if: hashFiles('server/build.gradle.kts') != ''
+        env:
+          SAMW_SERVER_ONLY: "1"
+        run: ./gradlew --no-daemon :server:test :server:installDist
 
       - name: Restore signing key
         env:
@@ -229,9 +255,11 @@ jobs:
             --latest="$LATEST" $(echo "$TAG" | grep -q -- '-' && echo --prerelease)
 
   # The server and web app, for amd64 and arm64 (a Raspberry Pi), at
-  # ghcr.io/<owner>/<repository>:<version> and :latest (deploy/compose.yaml pulls it).
+  # ghcr.io/<owner>/<repository>:<version>, plus :<major.minor> and :latest when this is the newest
+  # non-prerelease (deploy/compose.yaml pulls :latest). Built from the released commit, after the
+  # build job's server and web checks passed.
   image:
-    needs: release
+    needs: [build, release]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -245,17 +273,30 @@ jobs:
           ref: ${{ needs.build.outputs.commit }}
 
       - name: Image name and tags
+        env:
+          LATEST: ${{ needs.build.outputs.latest }}
+          COMMIT: ${{ needs.build.outputs.commit }}
         run: |
+          if [ -z "$COMMIT" ] || [ "$(git rev-parse HEAD)" != "$COMMIT" ]; then
+            echo "::error::Checked out $(git rev-parse HEAD), not the released commit '$COMMIT'"
+            exit 1
+          fi
           IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
           VERSION="${TAG#v}"
+          MOVING=false
+          # An older version re-released, or a prerelease (v1.2.3-beta.1), never moves :latest.
+          if [ "$LATEST" = "true" ] && [[ "$VERSION" != *-* ]]; then MOVING=true; fi
           {
             echo "TAGS<<EOF"
             echo "$IMAGE:$VERSION"
-            echo "$IMAGE:${VERSION%.*}"
-            echo "$IMAGE:latest"
+            if [ "$MOVING" = "true" ]; then
+              echo "$IMAGE:${VERSION%.*}"
+              echo "$IMAGE:latest"
+            fi
             echo "EOF"
           } >> "$GITHUB_ENV"
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          echo "MOVING=$MOVING" >> "$GITHUB_ENV"
 
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
@@ -279,7 +320,7 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Say where it is
-        run: echo "::notice::Published $IMAGE (${TAG#v} and latest)"
+        run: echo "::notice::Published $IMAGE:${TAG#v}$([ "$MOVING" = "true" ] && echo ", :latest and the minor tag")"
 
   # Updates the F-Droid repository on GitHub Pages with the new release.
   fdroid-repo:
