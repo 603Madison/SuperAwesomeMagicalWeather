@@ -201,6 +201,9 @@ export interface WeatherAlertItem {
 
 export interface AlertsResponse {
   alerts: WeatherAlertItem[];
+  /** Where the server got them: "iem" when weather.gov's alert service is down and the
+   * Iowa Environmental Mesonet's copy stands in (no full text). Absent = "nws". */
+  source?: "nws" | "iem";
 }
 
 /** 15-minute steps (unix seconds) from Open-Meteo minutely_15; the SPA derives the "Rain in about 20 min" line. */

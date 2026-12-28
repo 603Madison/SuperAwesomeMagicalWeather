@@ -21,6 +21,8 @@ import { StormCard2 } from "../components/cards/StormCard2";
 import { RiversCard } from "../components/cards/RiversCard";
 import { TidesCard } from "../components/cards/TidesCard";
 import { PollenCard } from "../components/cards/PollenCard";
+import { AlertStatusNote } from "../components/AlertStatusNote";
+import { alertStatus } from "../lib/alertstatus";
 
 /**
  * The Today workspace: hero across the main columns, hourly and 7-day beside it, and the glance
@@ -39,6 +41,9 @@ export function Today({ onSearch }: { onSearch: () => void }) {
 
   const forecast = useWeather((s) => s.forecast);
   const alerts = useWeather((s) => s.alerts);
+  const alertsFailed = useWeather((s) => s.failedSlices.includes("alerts"));
+  const alertsOkAt = useWeather((s) => s.lastOkAt.alerts);
+  const alertsSource = useWeather((s) => s.alertsSource);
   const nowcast = useWeather((s) => s.nowcast);
   const air = useWeather((s) => s.air);
   const aurora = useWeather((s) => s.aurora);
@@ -112,6 +117,10 @@ export function Today({ onSearch }: { onSearch: () => void }) {
           <Notice tone="info" onRetry={retry}>The forecast service didn't answer. Retry?</Notice>
         ) : null}
         <AlertBanner alerts={alerts} timeZone={zone} place={home ? { lat: home.lat, lon: home.lon } : null} f={f} />
+        {/* No banner can mean "no alerts" OR "couldn't check": the second must say so here. */}
+        {!error && (alertsFailed || (alertsSource === "iem" && alerts.length > 0)) && (
+          <AlertStatusNote status={alertStatus({ failed: alertsFailed, alerts, lastOkAt: alertsOkAt, source: alertsSource })} timeZone={zone} onRetry={retry} />
+        )}
         {current && (
           <GlanceRow
             aqi={air?.current?.usAqi ?? null}
