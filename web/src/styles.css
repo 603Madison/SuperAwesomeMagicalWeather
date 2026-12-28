@@ -1416,7 +1416,11 @@ kbd {
 
 /* Storm curve units + hover columns (2026-12-28) */
 .s2v-plot { position: relative; }
-.s2v-hit:hover { fill: color-mix(in srgb, var(--on-surface) 8%, transparent); }
+.s2v-hit:hover, .s2v-hit.active { fill: color-mix(in srgb, var(--on-surface) 8%, transparent); }
+.s2v-hit.active { fill: color-mix(in srgb, var(--on-surface) 14%, transparent); }
+.s2v-plot:focus-visible { outline: 2px solid var(--primary, currentColor); outline-offset: 2px; border-radius: 4px; }
+.s2v-tip { min-height: 1.3em; margin: 2px 0 0; }
+.s2v-tip:empty { min-height: 0; }
 .s2v-ax { position: absolute; top: 2px; font-size: 10.5px; font-variant-numeric: tabular-nums; pointer-events: none; }
 .s2v-ax-rain { left: 0; color: var(--on-surface-variant); }
 .s2v-ax-gust { right: 0; color: #F97316; }

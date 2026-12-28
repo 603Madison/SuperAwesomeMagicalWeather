@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { DayPeriod, HistoryResponse, HourPeriod, OutageResponse, PastHour, RiversResponse, WeatherAlertItem } from "../../lib/types";
 import type { Formatter } from "../../lib/units";
 import type { Storm2Day } from "../../lib/storm";
@@ -9,9 +9,10 @@ import { closureVisible } from "../../lib/closures";
 import { floodVisible } from "../../lib/flood";
 import { driveRank, worstLevel } from "../../lib/drive";
 import {
-  buildRecap, loadStormSnapshot, recapExpired, snapshotFrom, saveStormSnapshot, clearStormSnapshot,
-  type StormSnapshot,
+  buildRecap, clearStormSnapshot, loadStormSnapshot, loadStormSnapshotRaw, recapExpired, recapSentence,
+  recordStormSnapshot, snapshotFrom,
 } from "../../lib/stormrecap";
+import { amountTile, gustTile, hoursTile, rateLabel, rateTile, type TileValue } from "../../lib/stormstats";
 import type { ClosureRisk } from "../../lib/closures";
 import {
   CLOSURE_SCHOOL_TITLE, CLOSURE_STORES_TITLE, STORM_TRIGGER_TITLE, closureWhy, driveRung,
@@ -68,26 +69,27 @@ export function StormCard2({ hourly, daily, alerts, history, rivers, outages, pa
   useEffect(() => {
     if (!placeKey) return;
     if (watch.triggered && span) {
-      saveStormSnapshot(placeKey, snapshotFrom(
+      // Merged, not overwritten: the strip only holds the hours still ahead (stormrecap.ts).
+      recordStormSnapshot(placeKey, snapshotFrom(
         STORM_TRIGGER_TITLE, span.fromWall, span.toWall,
         { rainMm: watch.rainMm, snowCm: watch.snowCm, iceMm: watch.iceMm, gustKph: watch.gustKph },
         strip,
       ), Date.now());
     } else {
       const stale = loadStormSnapshotRaw(placeKey);
-      if (stale && recapExpired(stale, Date.now())) clearStormSnapshot(placeKey);
+      if (stale && recapExpired(stale, Date.now(), timeZone)) clearStormSnapshot(placeKey);
     }
   }, [watch.triggered, placeKey, span?.fromWall, span?.toWall]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const snap = useMemo(
-    () => (!watch.triggered && placeKey ? loadStormSnapshot(placeKey, Date.now()) : null),
-    [watch.triggered, placeKey, past],
+    () => (!watch.triggered && placeKey ? loadStormSnapshot(placeKey, Date.now(), timeZone) : null),
+    [watch.triggered, placeKey, past, timeZone],
   );
-  const recap = useMemo(() => (snap ? buildRecap(snap, past ?? [], Date.now()) : null), [snap, past]);
+  const recap = useMemo(() => (snap ? buildRecap(snap, past ?? [], Date.now(), timeZone) : null), [snap, past, timeZone]);
 
   // ---------- recap mode ----------
   if (!watch.triggered) {
-    if (recap) return <RecapCard recap={recap} outages={outages ?? null} f={f} today={today} id={id} />;
+    if (recap) return <RecapCard recap={recap} outages={outages ?? null} f={f} today={today} timeZone={timeZone} id={id} />;
     return fallback ? <StormTotalsCard hourly={hourly} daily={daily} f={f} timeZone={timeZone} /> : null;
   }
 
@@ -164,19 +166,19 @@ export function StormCard2({ hourly, daily, alerts, history, rivers, outages, pa
       </div>
 
       <div className="s2v-stats">
-        {watch.snowCm >= 0.5 && <Stat label="Snow" value={f.snow(watch.snowCm)} sub={`${wetHours} h of it`} />}
-        {watch.snowCm < 0.5 && <Stat label="Rain" value={f.precipitation(watch.rainMm)} sub={`${wetHours} h of it`} />}
-        {watch.iceMm >= 0.1 && <Stat label="Ice" value={f.precipitation(watch.iceMm)} sub="glaze on the roads" />}
+        {watch.snowCm >= 0.5 && <Stat label="Snow" value={amountTile(f.snow(watch.snowCm))} sub={`${wetHours} h of it`} />}
+        {watch.snowCm < 0.5 && <Stat label="Rain" value={amountTile(f.precipitation(watch.rainMm))} sub={`${wetHours} h of it`} />}
+        {watch.iceMm >= 0.1 && <Stat label="Ice" value={amountTile(f.precipitation(watch.iceMm))} sub="glaze on the roads" />}
         <Stat
           label="Peak gust"
-          value={watch.gustKph != null ? `${f.windNumber(watch.gustKph)}<em>mph</em>` : "—"}
-          raw
-          sub={gustiest && runs40 ? `${wallLabel(gustiest.start, today)} · ${runs40.hours} h over 40` : gustiest ? `around ${wallLabel(gustiest.start, today)}` : null}
+          value={gustTile(f, watch.gustKph)}
+          sub={gustiest && runs40
+            ? `${wallLabel(gustiest.start, today)} · ${runs40.hours} h over ${f.windSpeed(runs40.thresholdKph)}`
+            : gustiest ? `around ${wallLabel(gustiest.start, today)}` : null}
         />
         <Stat
           label="Heaviest hour"
-          value={maxHour.h && maxHour.mm >= 0.5 ? `${amountNoUnit(f, maxHour.mm)}<em>in/h</em>` : "—"}
-          raw
+          value={rateTile(f, maxHour.h ? maxHour.mm : null)}
           sub={maxHour.h ? wallLabel(maxHour.h.start, today) : null}
         />
       </div>
@@ -225,25 +227,17 @@ export function StormCard2({ hourly, daily, alerts, history, rivers, outages, pa
 
 // ---------- recap ----------
 
-/** loadStormSnapshot minus the expiry gate (so the effect can clear expired keys). */
-function loadStormSnapshotRaw(place: string): StormSnapshot | null {
-  try {
-    const raw = localStorage.getItem(`samw-web.storm.last:${place}`);
-    return raw ? (JSON.parse(raw) as StormSnapshot) : null;
-  } catch {
-    return null;
-  }
-}
-
-function RecapCard({ recap, outages, f, today, id }: {
+function RecapCard({ recap, outages, f, today, timeZone, id }: {
   recap: ReturnType<typeof buildRecap> & object;
   outages: OutageResponse | null;
   f: Formatter;
   today: string;
+  timeZone: string | null;
   id?: string;
 }) {
-  const rainDiff = recap.forecastRainMm > 0 ? recap.actualRainMm / recap.forecastRainMm : 1;
-  const rainWord = rainDiff >= 1.2 ? "beat the forecast" : rainDiff <= 0.8 ? "came in under the call" : "landed about where it was called";
+  const sentence = recapSentence(recap, f);
+  const snowy = recap.actualSnowCm >= 0.5 || recap.forecastSnowCm >= 0.5;
+  const rainy = recap.actualRainMm > 0 || recap.forecastRainMm > 0 || !snowy;
   const hours = recap.hours.filter((h) => !Number.isNaN(h.actualRainMm));
   return (
     <WeatherCard id={id} title="" className="storm2-card s2v s2v-recap">
@@ -259,22 +253,26 @@ function RecapCard({ recap, outages, f, today, id }: {
         <div className="s2v-count"><b>how it went</b><span>still shown for a day</span></div>
       </div>
       <div className="s2v-stats">
-        <Stat label="Rain, actual" value={`${f.precipitation(recap.actualRainMm)}`} sub={`forecast ${f.precipitation(recap.forecastRainMm)}`} />
-        {recap.actualSnowCm >= 0.5 && <Stat label="Snow, actual" value={f.snow(recap.actualSnowCm)} sub="from the analysis hours" />}
+        {rainy && <Stat label="Rain, actual" value={amountTile(f.precipitation(recap.actualRainMm))} sub={`forecast ${f.precipitation(recap.forecastRainMm)}`} />}
+        {snowy && (
+          <Stat
+            label="Snow, actual"
+            value={amountTile(f.snow(recap.actualSnowCm))}
+            sub={recap.forecastSnowCm >= 0.5 ? `forecast ${f.snow(recap.forecastSnowCm)}` : "from the analysis hours"}
+          />
+        )}
         <Stat
           label="Gusts hit"
-          value={recap.actualGustKph != null ? `${f.windNumber(recap.actualGustKph)}<em>mph</em>` : "—"}
-          raw
+          value={gustTile(f, recap.actualGustKph)}
           sub={recap.gustiestAt ? `around ${wallLabel(recap.gustiestAt, today)}` : null}
         />
-        <Stat label="Measured" value={`${hours.length}<em>h</em>`} raw sub={recap.complete ? "all of the window" : "series stopped early"} />
+        <Stat label="Measured" value={hoursTile(hours.length)} sub={recap.complete ? "all of the window" : "series stopped early"} />
       </div>
       <StormCurve hours={hours.map((h) => ({
         start: h.start, precipMm: h.actualRainMm + h.actualSnowCm / 10, snowCm: h.actualSnowCm,
         iceMm: null, windGustKph: h.actualGustKph,
-      } as unknown as HourPeriod))} span={null} nowWall={Date.now()} today={today} f={f} actual />
-      <p className="s2v-oneline">It {rainWord}, and the wind peaked {recap.actualGustKph != null && recap.forecastGustKph != null
-        ? (recap.actualGustKph >= recap.forecastGustKph ? "at or above" : "just under") : "near"} the 40+ mph band before easing out.</p>
+      } as unknown as HourPeriod))} span={null} nowWall={nowWallMs(timeZone)} today={today} f={f} actual />
+      {sentence && <p className="s2v-oneline">{sentence}</p>}
       <OutageLine outages={outages} />
       <p className="fineprint muted">Past hours are Open-Meteo model analysis — estimates of what fell, not station logs. Tap refresh for the latest.</p>
     </WeatherCard>
@@ -299,12 +297,6 @@ const STORM_TRIGGER_WINDOW_H = 40;
 function rainOf(h: HourPeriod): number {
   if ((h.snowCm ?? 0) >= 0.05 || (h.iceMm ?? 0) >= 0.05) return 0;
   return h.precipMm ?? 0;
-}
-
-/** "0.02 in" → "0.02″" / "0.5 mm" → "0.5" style compact amount for the tile (unit rides in em). */
-function amountNoUnit(f: Formatter, mm: number): string {
-  const s = f.precipitation(mm);
-  return s.includes(" in") ? s.replace(/ in$/, "″").replace(/\.0+(?=″|$)/, "") : s.replace(/ mm$/, "");
 }
 
 /** Data-derived phase sentences for "What to expect" — never invented meteorology. */
@@ -352,6 +344,7 @@ function StormCurve({ hours, span, nowWall, today, f, actual = false }: {
   f: Formatter;
   actual?: boolean;
 }) {
+  const [focusIdx, setFocusIdx] = useState<number | null>(null); // keyboard-selected hour (below)
   if (hours.length === 0) return null;
   const n = hours.length;
   const maxSnow = Math.max(...hours.map((h) => h.snowCm ?? 0), 0);
@@ -362,8 +355,20 @@ function StormCurve({ hours, span, nowWall, today, f, actual = false }: {
   // ("rain in/h", "gusts mph"), the chart's top corners print the tallest bar's and the line's
   // peak values, and each hour carries a full-height hover column with that hour's exact
   // numbers — the app's existing tooltip idiom (the hourly rail), no click required.
-  const pu = f.precipitation(25.4).includes("in") ? "in" : "mm";
+  const pu = f.precipUnit();
+  const su = f.snowUnit();
   const wu = f.windUnit();
+  // Keyboard reach for the per-hour details: the plot is one tab stop; ←/→ (Home/End) step
+  // through the hours, the focused column lights up and its numbers read out below.
+  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const cur = focusIdx ?? -1;
+    const next = e.key === "ArrowRight" ? Math.min(cur + 1, n - 1)
+      : e.key === "ArrowLeft" ? Math.max(cur <= 0 ? 0 : cur - 1, 0)
+        : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : null;
+    if (next == null) return;
+    e.preventDefault();
+    setFocusIdx(next);
+  };
   const bw = 100 / n;
   const barH = (v: number, max: number) => (v <= 0 || max <= 0 ? 0 : Math.min((v / max) * 88, 88));
   const cx = (i: number) => bw * i + bw / 2;
@@ -388,14 +393,20 @@ function StormCurve({ hours, span, nowWall, today, f, actual = false }: {
   return (
     <div className="s2v-chart">
       <div className="s2v-legend muted">
-        {maxSnow > 0 && <span><i style={{ background: STORM_ICON_COLORS.snow }} />snow ({pu})</span>}
+        {maxSnow > 0 && <span><i style={{ background: STORM_ICON_COLORS.snow }} />snow ({su})</span>}
         {maxRain > 0 && <span><i style={{ background: STORM_ICON_COLORS.rain }} />{actual ? "rain, actual" : "rain"} ({pu}/h)</span>}
         {maxIce > 0 && <span><i style={{ background: STORM_ICON_COLORS.ice }} />ice ({pu})</span>}
         <span><i className="s2v-linekey" />gusts ({wu})</span>
       </div>
-      <div className="s2v-plot">
-        <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="s2v-svg" role="img"
-          aria-label={`Hourly storm ${actual ? "observations" : "forecast"} for ${n} hours. Peak hour ${f.precipitation(maxRain)} of rain; gusts to ${f.windSpeed(maxGust)}.`}>
+      <div
+        className="s2v-plot"
+        tabIndex={0}
+        role="group"
+        aria-label={`Hourly storm ${actual ? "observations" : "forecast"} for ${n} hours. Peak hour ${f.precipitation(maxRain)} of rain; gusts to ${f.windSpeed(maxGust)}. Use the left and right arrow keys to read each hour.`}
+        onKeyDown={onKey}
+        onBlur={() => setFocusIdx(null)}
+      >
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="s2v-svg" aria-hidden="true">
           {hours.map((h, i) => {
             const x = (bw * i + Math.min(2, bw * 0.18)).toFixed(2);
             const w = (bw - Math.min(4, bw * 0.36)).toFixed(2);
@@ -409,7 +420,7 @@ function StormCurve({ hours, span, nowWall, today, f, actual = false }: {
             if (hi > 0) segs.push(<rect key="i" x={x} y={y.toFixed(1)} width={w} height={hi.toFixed(1)} fill={STORM_ICON_COLORS.ice} />);
             // Full-height hover target for the hour, under the marks but above nothing: drawn
             // first per group so bars stay visible; the :hover wash lights the column.
-            segs.unshift(<rect key="hit" className="s2v-hit" x={(bw * i).toFixed(2)} y="0" width={bw.toFixed(2)} height="96" fill="transparent"><title>{hourTip(h)}</title></rect>);
+            segs.unshift(<rect key="hit" className={`s2v-hit${focusIdx === i ? " active" : ""}`} x={(bw * i).toFixed(2)} y="0" width={bw.toFixed(2)} height="96" fill="transparent"><title>{hourTip(h)}</title></rect>);
             return <g key={h.start}>{segs}</g>;
           })}
           <path d={line} fill="none" stroke="#F97316" strokeWidth="1.6" vectorEffect="non-scaling-stroke" strokeLinejoin="round" pointerEvents="none" />
@@ -417,9 +428,10 @@ function StormCurve({ hours, span, nowWall, today, f, actual = false }: {
           {endX != null && endX >= 0 && endX <= 100 && <line x1={endX} y1="0" x2={endX} y2="96" stroke="var(--outline)" strokeDasharray="2 3" strokeWidth="0.5" pointerEvents="none" />}
           <line x1={nowPct} y1="0" x2={nowPct} y2="96" stroke="var(--on-surface)" strokeWidth="0.6" opacity="0.55" pointerEvents="none" />
         </svg>
-        {maxRain > 0 && <span className="s2v-ax s2v-ax-rain">{amountNoUnit(f, maxRain)}{pu === "in" ? "″" : ""}/h</span>}
-        <span className="s2v-ax s2v-ax-gust">{f.windNumber(maxGust)} {wu}</span>
+        {maxRain > 0 && <span className="s2v-ax s2v-ax-rain" aria-hidden="true">{rateLabel(f, maxRain)}</span>}
+        <span className="s2v-ax s2v-ax-gust" aria-hidden="true">{f.windNumber(maxGust)} {wu}</span>
       </div>
+      <p className="s2v-tip fineprint muted" aria-live="polite">{focusIdx != null && hours[focusIdx] ? hourTip(hours[focusIdx]) : ""}</p>
       <div className="s2v-times">
         {hours.map((h, i) => {
           const date = h.start.slice(0, 10);
@@ -453,11 +465,12 @@ function OutageLine({ outages }: { outages: OutageResponse | null | undefined })
   );
 }
 
-function Stat({ label, value, sub, raw = false }: { label: string; value: string; sub: string | null; raw?: boolean }) {
+function Stat({ label, value, sub }: { label: string; value: string | TileValue; sub: string | null }) {
+  const tile = typeof value === "string" ? { value, unit: null } : value;
   return (
     <div className="s2v-stat">
       <div className="s2v-l">{label}</div>
-      <div className="s2v-v">{raw ? <span dangerouslySetInnerHTML={{ __html: value }} /> : value}</div>
+      <div className="s2v-v">{tile.value}{tile.unit && <em>{tile.unit}</em>}</div>
       {sub && <div className="s2v-s">{sub}</div>}
     </div>
   );

@@ -103,6 +103,22 @@ export class Formatter {
     return this.imperial() ? `${mmToInches(mm).toFixed(2)} in` : `${mm.toFixed(1)} mm`;
   }
 
+  /** The bare precipitation number, for tiles that set the unit apart ("0.30" + "in/h"). */
+  precipNumber(mm: number | null | undefined): string {
+    if (mm == null) return DASH;
+    return this.imperial() ? mmToInches(mm).toFixed(2) : mm.toFixed(1);
+  }
+
+  /** The unit precipitation() prints: "in" or "mm". */
+  precipUnit(): string {
+    return this.imperial() ? "in" : "mm";
+  }
+
+  /** The unit snow() prints: "in" or "cm". */
+  snowUnit(): string {
+    return this.imperial() ? "in" : "cm";
+  }
+
   snow(cm: number | null | undefined): string {
     if (cm == null) return DASH;
     return this.imperial() ? `${mmToInches(cm * 10).toFixed(1)} in` : `${cm.toFixed(1)} cm`;
