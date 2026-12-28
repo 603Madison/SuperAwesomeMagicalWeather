@@ -8,13 +8,47 @@
  * NO CACHING, on purpose: any offline replay would serve stale weather, which is the one thing
  * this app refuses to do. Keep this file tiny for the same reason.
  *
- * The token lives in localStorage under the same key the page uses (lib/push.ts). WHY localStorage:
- * it is the one secret, and modern browsers expose it to service workers on the same origin; if a
- * browser hides it (older Safari), pushes silently no-op and Settings re-syncs on the next visit.
+ * The token, the unit choice and the watched place live in IndexedDB (database WORKER_DB, store
+ * WORKER_STORE), written by the page (src/lib/workerstore.ts, from lib/push.ts and main.tsx).
+ * WHY IndexedDB: service workers have no localStorage; IndexedDB is the storage both scopes
+ * share. If it is unavailable or empty, pushes no-op and Settings re-syncs on the next visit.
  */
 
-const TOKEN_KEY = "samw-web.push.token";
-const SETTINGS_KEY = "samw-web.settings";
+// Keep in sync with src/lib/workerstore.ts (test/push-store.test.mjs round-trips both).
+const WORKER_DB = "samw-web-worker";
+const WORKER_STORE = "kv";
+const TOKEN_KEY = "push.token";
+const UNITS_KEY = "units";
+const PLACE_KEY = "push.place";
+
+/** One value from the page's hand-off store; null when absent or IndexedDB is unavailable. */
+function idbGet(key) {
+  return new Promise((resolve) => {
+    try {
+      const factory = self.indexedDB;
+      if (!factory) return resolve(null);
+      const req = factory.open(WORKER_DB, 1);
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains(WORKER_STORE)) req.result.createObjectStore(WORKER_STORE);
+      };
+      req.onerror = () => resolve(null);
+      req.onblocked = () => resolve(null);
+      req.onsuccess = () => {
+        const db = req.result;
+        try {
+          const get = db.transaction(WORKER_STORE, "readonly").objectStore(WORKER_STORE).get(key);
+          get.onsuccess = () => { db.close(); resolve(get.result ?? null); };
+          get.onerror = () => { db.close(); resolve(null); };
+        } catch {
+          db.close();
+          resolve(null);
+        }
+      };
+    } catch {
+      resolve(null);
+    }
+  });
+}
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
@@ -24,7 +58,7 @@ self.addEventListener("push", (event) => {
 });
 
 async function deliver() {
-  const token = self.localStorage && localStorage.getItem(TOKEN_KEY);
+  const token = await idbGet(TOKEN_KEY);
   if (!token) return; // unsubscribed locally already — nothing to read
   let items = [];
   try {
@@ -34,13 +68,17 @@ async function deliver() {
   } catch {
     return; // server unreachable: the next poke (≤5 min) re-delivers, the queue is ≤12 h
   }
+  const us = (await idbGet(UNITS_KEY)) === "us";
+  const place = await idbGet(PLACE_KEY);
   let shown = 0;
   for (const item of items) {
     if (shown >= 3) break; // a storm dump reads as three lines, not twelve
     let title = item.title;
     let body = item.body;
-    if (item.kind !== "alert") {
-      const composed = await compose(item.kind, item.url);
+    const url = deepLinkFor(item.url, place);
+    // rain/tonight carry only the trigger; every other kind (alert, test) carries its own text.
+    if (item.kind === "rain" || item.kind === "tonight") {
+      const composed = await compose(item.kind, url, us);
       if (!composed) continue; // no fresh numbers → no half-true notification
       title = composed.title;
       body = composed.body;
@@ -50,7 +88,7 @@ async function deliver() {
       body: body ?? "",
       tag: item.threadId || item.kind,
       icon: "/icon.png",
-      data: { url: item.url || "/today" },
+      data: { url },
     });
     shown++;
   }
@@ -66,12 +104,11 @@ async function deliver() {
  * fails CI on any wording drift. Known worker gaps vs the page-side tonightFacts (documented in
  * tonight.ts too): pipe risk skips the wind/outage bumps, black ice skips the melt-refreeze rule.
  */
-async function compose(kind, deepLink) {
-  const params = new URL(deepLink || "/today", self.location.origin).searchParams;
+async function compose(kind, deepLink, us) {
+  const params = new URL(deepLink, self.location.origin).searchParams;
   const lat = params.get("lat");
   const lon = params.get("lon");
   if (lat == null || lon == null) return null;
-  const us = isUsUnits();
   try {
     if (kind === "rain") {
       const nc = await fetchJson(`/api/nowcast?lat=${lat}&lon=${lon}`);
@@ -318,13 +355,17 @@ async function fetchJson(url) {
   return res.json();
 }
 
-function isUsUnits() {
-  try {
-    const raw = self.localStorage && localStorage.getItem(SETTINGS_KEY);
-    return !!(raw && JSON.parse(raw).state && JSON.parse(raw).state.units === "us");
-  } catch {
-    return false;
-  }
+/**
+ * The item's deep link when it names a place; otherwise the watched place the page stored
+ * (the server's queue may send a bare "/"), so compose() still knows where to look.
+ */
+function deepLinkFor(url, place) {
+  const link = url || "/today";
+  const params = new URL(link, self.location.origin).searchParams;
+  if (params.get("lat") != null && params.get("lon") != null) return link;
+  if (!place || typeof place.lat !== "number" || typeof place.lon !== "number") return link;
+  const name = place.name ? `&name=${encodeURIComponent(place.name)}` : "";
+  return `/today?lat=${place.lat.toFixed(4)}&lon=${place.lon.toFixed(4)}${name}`;
 }
 
 const temp = (c, us) => (c == null ? null : `${Math.round(us ? c * 1.8 + 32 : c)}°`);
