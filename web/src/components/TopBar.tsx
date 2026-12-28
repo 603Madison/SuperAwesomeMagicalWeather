@@ -21,6 +21,7 @@ export function TopBar({ onToggleRail }: { onToggleRail: () => void }) {
   const refresh = useWeather((s) => s.refresh);
   const fetchedAt = useWeather((s) => s.fetchedAt);
   const alertCount = useWeather((s) => s.alerts.length);
+  const alertsFailed = useWeather((s) => s.failedSlices.includes("alerts"));
   const isDark = useIsDark();
 
   // A quiet per-minute tick so "Updated 4 min ago" and the place's clock stay honest.
@@ -94,9 +95,15 @@ export function TopBar({ onToggleRail }: { onToggleRail: () => void }) {
         >
           {isDark ? <Sun size={18} /> : <Moon size={18} />}
         </button>
-        <Link to="/alerts" className={`alert-count ${alertCount > 0 ? "shown" : ""}`} aria-label={`${alertCount} active alerts`}>
+        {/* An unanswered alert check shows "?" — an empty badge would read as "no alerts". */}
+        <Link
+          to="/alerts"
+          className={`alert-count ${alertCount > 0 || alertsFailed ? "shown" : ""}`}
+          aria-label={alertsFailed ? "Couldn't check alerts right now" : `${alertCount} active alerts`}
+          title={alertsFailed ? "Couldn't check alerts right now" : undefined}
+        >
           <TriangleAlert size={16} aria-hidden="true" />
-          {alertCount > 0 ? alertCount : ""}
+          {alertsFailed && alertCount === 0 ? "?" : alertCount > 0 ? alertCount : ""}
         </Link>
       </div>
     </header>

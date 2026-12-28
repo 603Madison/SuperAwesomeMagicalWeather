@@ -3,10 +3,12 @@
 //
 // SECURITY NOTE (the brief's): the push-read token is the ONLY secret this app stores client-
 // side — the server hands it out once at subscribe time and nothing else identifies this
-// browser. Treat it like a password: it lives in localStorage (same reach as any session
-// secret), it is never logged, and unsubscribing deletes it locally before touching the server.
+// browser. Treat it like a password: it lives in localStorage for the page and in IndexedDB for
+// the push worker (workers have no localStorage — lib/workerstore.ts), it is never logged, and
+// unsubscribing deletes both copies before touching the server.
 
-import type { Place } from "./state";
+import { useSettings, type Place } from "./state";
+import { WORKER_KEYS, workerDelete, workerGet, workerPut, type WorkerPlace } from "./workerstore";
 
 export interface NotifyPrefs {
   warning: boolean;
@@ -29,6 +31,31 @@ const PREFS_KEY = "samw-web.push.prefs"; // Record<nickname, NotifyPrefs>
 interface SubRecord { endpoint: string; nickname: string }
 
 /** The one-subscription-per-browser model the brief sets: enabling a second place moves it. */
+/**
+ * Write what the worker reads at poke time: the token, the unit choice and the watched place.
+ * Called after subscribe/sync and on every page load while subscribed (main.tsx), which also
+ * carries tokens saved by older versions (localStorage only) over to the worker.
+ */
+export async function syncWorkerStore(place?: Pick<Place, "lat" | "lon" | "nickname"> | null): Promise<void> {
+  let token: string | null = null;
+  try {
+    token = localStorage.getItem(TOKEN_KEY);
+  } catch {
+    // storage off: nothing to hand over
+  }
+  if (!token) return;
+  await workerPut(WORKER_KEYS.token, token);
+  await workerPut(WORKER_KEYS.units, useSettings.getState().units);
+  if (place) {
+    await workerPut(WORKER_KEYS.place, { lat: place.lat, lon: place.lon, name: place.nickname } satisfies WorkerPlace);
+  }
+}
+
+/** Settings › Units changed: the worker's next notification should speak the new units. */
+export async function syncWorkerUnits(units: "us" | "metric"): Promise<void> {
+  if (currentSubscription()) await workerPut(WORKER_KEYS.units, units);
+}
+
 export function currentSubscription(): SubRecord | null {
   try {
     const raw = localStorage.getItem(SUB_KEY);
@@ -66,7 +93,7 @@ export function savePrefs(nickname: string, prefs: NotifyPrefs): void {
 export function pushSupported(): boolean {
   if (typeof window === "undefined") return false;
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
-  return location.protocol === "https:" || local
+  return (location.protocol === "https:" || local)
     && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 }
 
@@ -143,6 +170,7 @@ export async function subscribePlace(place: Place, prefs: NotifyPrefs): Promise<
     if (data?.token) localStorage.setItem(TOKEN_KEY, data.token);
     localStorage.setItem(SUB_KEY, JSON.stringify({ endpoint: json.endpoint, nickname: place.nickname } satisfies SubRecord));
     savePrefs(place.nickname, prefs);
+    await syncWorkerStore(place);
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Notification setup failed." };
@@ -172,6 +200,7 @@ export async function syncPrefs(place: Place, prefs: NotifyPrefs): Promise<void>
     });
     const data = await res.json().catch(() => null);
     if (data?.token) localStorage.setItem(TOKEN_KEY, data.token);
+    await syncWorkerStore(place);
   } catch {
     // The prefs stay saved locally; the next enable (or a re-subscribe) syncs them again.
   }
@@ -186,6 +215,8 @@ export async function unsubscribe(): Promise<void> {
   const record = currentSubscription();
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(SUB_KEY);
+  await workerDelete(WORKER_KEYS.token);
+  await workerDelete(WORKER_KEYS.place);
   try {
     const registration = await navigator.serviceWorker.getRegistration();
     await registration?.pushManager.getSubscription().then((s) => s?.unsubscribe());
@@ -195,11 +226,51 @@ export async function unsubscribe(): Promise<void> {
   if (record) void apiPost("/api/notify/unsubscribe", { endpoint: record.endpoint }).catch(() => null);
 }
 
+/** What Settings › Test notification did, for the line under the button. */
+export type TestResult =
+  | { mode: "server" } // queued by the server; arrives through the real push → worker path
+  | { mode: "local" } // the server has no test endpoint: drawn locally instead
+  | { mode: "error"; message: string };
+
 /**
- * Settings › Test notification. Mobile has a real test-notification path (it walks the same
- * channel as a live alert); the web test stays LOCAL (registration.showNotification) so it
- * doesn't inject a fake event into the server queue — it proves permission, the worker and the
- * system banner, which is what people are actually checking.
+ * Settings › Test notification, through the REAL path when the server offers it: POST
+ * /api/notify/test with this browser's read token asks the server to queue a test item for this
+ * subscription and poke it, so the worker must read its token from IndexedDB, fetch
+ * /api/notify/pending and show the item — exactly what a live warning does. Servers without
+ * the endpoint (404/405) fall back to a locally drawn banner, which proves only the permission.
+ */
+export async function sendTestNotification(place: Place): Promise<TestResult> {
+  let token: string | null = null;
+  try {
+    token = localStorage.getItem(TOKEN_KEY);
+  } catch {
+    // fall through to the worker's copy
+  }
+  token ??= await workerGet<string>(WORKER_KEYS.token);
+  if (!token) return { mode: "error", message: "This browser has no push token — turn notifications off and on again." };
+  await syncWorkerStore(place); // make sure the worker can read what the server will poke it for
+  let res: Response;
+  try {
+    res = await fetch("/api/notify/test", {
+      method: "POST",
+      headers: { "X-SAMW-Push-Token": token },
+      credentials: "same-origin",
+    });
+  } catch {
+    return { mode: "error", message: "Couldn't reach the server to send the test." };
+  }
+  if (res.ok) return { mode: "server" };
+  if (res.status === 404 || res.status === 405 || res.status === 501) {
+    return (await showLocalTest(place)) ? { mode: "local" } : { mode: "error", message: "The browser wouldn't show a notification." };
+  }
+  if (res.status === 401) return { mode: "error", message: "The server doesn't know this browser's subscription — turn notifications off and on again." };
+  if (res.status === 429) return { mode: "error", message: "A test was just sent — give it a minute." };
+  return { mode: "error", message: `The server couldn't send the test (${res.status}).` };
+}
+
+/**
+ * The local fallback: registration.showNotification proves permission, the worker registration
+ * and the system banner, but not the server → push → worker leg (see sendTestNotification).
  */
 export async function showLocalTest(place: Place): Promise<boolean> {
   try {

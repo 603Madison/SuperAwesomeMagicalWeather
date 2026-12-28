@@ -4,6 +4,8 @@ import { activePlace, useSettings, useWeather } from "../lib/state";
 import { alertCategory } from "../lib/api";
 import { alertColor } from "../lib/theme";
 import { instant } from "../lib/time";
+import { alertStatus } from "../lib/alertstatus";
+import { AlertStatusNote } from "../components/AlertStatusNote";
 import { Formatter } from "../lib/units";
 import { alertSpot, describeSpot } from "../lib/geo";
 import type { WeatherAlertItem } from "../lib/types";
@@ -26,6 +28,9 @@ export function Alerts() {
   const error = useWeather((s) => s.error);
   const placeInfo = useWeather((s) => s.place);
   const refresh = useWeather((s) => s.refresh);
+  const alertsFailed = useWeather((s) => s.failedSlices.includes("alerts"));
+  const alertsOkAt = useWeather((s) => s.lastOkAt.alerts);
+  const source = useWeather((s) => s.alertsSource);
   const home = useMemo(() => activePlace({ places, active }), [places, active]);
   const f = useMemo(() => new Formatter(units), [units]);
   const zone = placeInfo?.timeZone ?? null;
@@ -40,11 +45,18 @@ export function Alerts() {
     if (selectedId && !ordered.some((a) => a.id === selectedId)) setSelectedId(null);
   }, [ordered, selectedId]);
   const selected = ordered.find((a) => a.id === selectedId) ?? ordered[0] ?? null;
+  const status = alertStatus({ failed: alertsFailed, alerts, lastOkAt: alertsOkAt, source });
+  const retry = () => { if (home) void refresh(home.lat, home.lon); };
+  const statusNote = <AlertStatusNote status={status} timeZone={zone} onRetry={retry} />;
 
   if (ordered.length === 0) {
-    if (error && alerts.length === 0) return <Notice tone="error" onRetry={() => home && void refresh(home.lat, home.lon)}>{error}</Notice>;
+    // A failed check is never "no alerts" — say the check failed (the store keeps no list here).
+    if (status.kind === "failed") return statusNote;
+    if (error && alerts.length === 0) return <Notice tone="error" onRetry={retry}>{error}</Notice>;
     if (loading && ordered.length === 0 && !placeInfo) return <p className="muted pad">Loading alerts…</p>;
     return (
+      <>
+      {statusNote}
       <div className="card info-card none-card">
         <CheckCircle size={26} color="#2E9D5B" aria-hidden="true" />
         <div>
@@ -55,10 +67,13 @@ export function Alerts() {
           </p>
         </div>
       </div>
+      </>
     );
   }
 
   return (
+    <>
+    {statusNote}
     <div className="alerts-layout">
       <ul className="alert-list" aria-label="Active alerts">
         {ordered.map((alert) => {
@@ -87,6 +102,7 @@ export function Alerts() {
       </ul>
       {selected && <AlertDetail alert={selected} timeZone={zone} />}
     </div>
+    </>
   );
 }
 

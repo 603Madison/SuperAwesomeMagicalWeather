@@ -5,7 +5,7 @@ import { api } from "./api";
 import type { PaletteId } from "./theme";
 import type {
   AirResponse, AuroraResponse, Current, FieldVar, ForecastResponse, HistoryResponse, Meta, Nowcast,
-  PlaceInfo, PollenResponse, OutageResponse, RadarFrames, RiversResponse, TidesResponse, WeatherAlertItem,
+  AlertsResponse, PlaceInfo, PollenResponse, OutageResponse, RadarFrames, RiversResponse, TidesResponse, WeatherAlertItem,
 } from "./types";
 
 /**
@@ -207,6 +207,8 @@ interface WeatherState {
   current: Current | null;
   forecast: ForecastResponse | null;
   alerts: WeatherAlertItem[];
+  /** Which feed the kept alerts came from (AlertsResponse.source; absent = "nws"). */
+  alertsSource: "nws" | "iem";
   nowcast: Nowcast | null;
   air: AirResponse | null;
   aurora: AuroraResponse | null;
@@ -242,6 +244,7 @@ export const useWeather = create<WeatherState>()((set, get) => ({
   current: null,
   forecast: null,
   alerts: [],
+  alertsSource: "nws",
   nowcast: null,
   air: null,
   aurora: null,
@@ -273,10 +276,19 @@ export const useWeather = create<WeatherState>()((set, get) => ({
     // A fresh request owns the schedule: cancel any pending auto-refresh and auxiliary retry.
     clearScheduled();
     set({ loading: true, requestKey: key });
+    // The outage feed is keyed by town, so it waits for THIS place's reverse-geocode answer:
+    // on a place switch get().place is still the previous place, whose town would be wrong.
+    // If /api/place fails, only a same-place refresh may reuse the town already on screen.
+    const placeReq = api.place(lat, lon);
+    const sameTown = get().lastKey === key ? get().place?.city ?? null : null;
+    const outagesReq = placeReq.then(
+      (info) => api.outages(lat, lon, info.city ?? null),
+      () => api.outages(lat, lon, sameTown),
+    );
     const results = await Promise.allSettled([
-      api.place(lat, lon), api.current(lat, lon), api.forecast(lat, lon), api.alerts(lat, lon),
+      placeReq, api.current(lat, lon), api.forecast(lat, lon), api.alerts(lat, lon),
       api.nowcast(lat, lon), api.air(lat, lon), api.aurora(), api.radarTimes(),
-      api.history(lat, lon), api.rivers(lat, lon), api.outages(lat, lon, get().place?.city ?? null), api.tides(lat, lon), api.pollen(lat, lon),
+      api.history(lat, lon), api.rivers(lat, lon), outagesReq, api.tides(lat, lon), api.pollen(lat, lon),
     ]);
     if (get().requestKey !== key) return; // someone switched places mid-flight; theirs wins
     const prev = get();
@@ -306,7 +318,12 @@ export const useWeather = create<WeatherState>()((set, get) => ({
       place: slice(0, prev.place),
       current: slice(1, prev.current),
       forecast: slice(2, prev.forecast),
-      alerts: results[3].status === "fulfilled" ? (results[3] as PromiseFulfilledResult<{ alerts: WeatherAlertItem[] }>).value.alerts : keep ? prev.alerts : [],
+      // A failed alerts check keeps this place's last answer (the Alerts page labels it "last
+      // checked …" via lastOkAt.alerts); another place's alerts are never carried over.
+      alerts: results[3].status === "fulfilled" ? (results[3] as PromiseFulfilledResult<AlertsResponse>).value.alerts : keep ? prev.alerts : [],
+      alertsSource: results[3].status === "fulfilled"
+        ? ((results[3] as PromiseFulfilledResult<AlertsResponse>).value.source === "iem" ? "iem" : "nws")
+        : keep ? prev.alertsSource : "nws",
       nowcast: slice(4, prev.nowcast),
       air: slice(5, prev.air),
       aurora: slice(6, prev.aurora),
