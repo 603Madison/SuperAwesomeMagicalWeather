@@ -83,6 +83,7 @@ class AppContainer(val platform: Platform) {
             airNow = airNow, epaUv = EpaUvClient(http), openMeteoAir = OpenMeteoAirClient(http),
             eccc = EcccClient(http), aurora = aurora,
             smoke = HrrrSmoke(http), water = WaterClient(http),
+            backupAlerts = app.northvane.core.alerts.BackupAlerts(http),
         )
     }
 

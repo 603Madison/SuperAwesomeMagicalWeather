@@ -1,5 +1,6 @@
 package app.northvane.mini
 
+import app.northvane.core.alerts.BackupAlerts
 import android.app.Application
 import app.northvane.core.eccc.EcccClient
 import app.northvane.core.net.HttpClients
@@ -57,7 +58,8 @@ class MiniContainer(app: Application) {
             owm = OwmClient(http), // never used without a key
             weewx = WeeWxClient(HttpClients.localServerClients(http)), // never used: no local stations in Mini
             pointCache = store.pointCache,
-            eccc = EcccClient(http),
+            eccc = EcccClient(http),            // weather.gov's alerts from the Iowa Environmental Mesonet when weather.gov isn't answering.
+            backupAlerts = BackupAlerts(http),
         )
     }
     val places: PlaceSearch by lazy { PlaceSearch(http) }

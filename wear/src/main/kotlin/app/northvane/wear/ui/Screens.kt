@@ -301,6 +301,8 @@ fun HomeScreen(state: WearState, glance: Glance?, now: Instant, actions: WearAct
         item { Hero(glance) }
         glance.nextHour?.let { paragraph(it, Tone.ACCENT, center = true) }
         glance.headline?.let { paragraph(it, center = true) }
+        // A failed check is never shown as "no alerts".
+        if (snapshot?.alertsUnchecked(now) == true) paragraph("Couldn't check alerts just now", Tone.ERROR, center = true)
         items(glance.alerts.take(3)) { alert -> AlertButton(spec, alert, glance.clock) { actions.openAlert(alert.id) } }
         if (snapshot != null) {
             val f = UnitFormatter(state.settings.units)

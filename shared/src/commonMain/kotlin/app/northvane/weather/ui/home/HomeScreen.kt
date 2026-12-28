@@ -380,8 +380,12 @@ private fun HomeContent(
                                     } else {
                                         null
                                     },
+                                    stale = snapshot.alertsUnchecked(now),
                                 )
                             }
+                        } else if (snapshot.alertsUnchecked(now) && state.shows(Section.ALERTS)) {
+                            // Never a quiet Today when alerts couldn't be checked: there may be some.
+                            item(key = "alerts-failed") { AlertsUncheckedBanner(onOpenAlerts) }
                         }
 
                         // At a glance: air, UV, pollen and the sun as chips, unless one of them matters today.
@@ -831,6 +835,8 @@ private fun AlertBanner(
     f: UnitFormatter? = null,
     /** When the worst of [WeatherAlert] is, from the storm timeline, if it's on. */
     timeline: ((WeatherAlert) -> String?)? = null,
+    /** The latest check failed: these are the last alerts known. */
+    stale: Boolean = false,
 ) {
     val top = AlertClassifier.mostUrgent(alerts) ?: return
     val color = alertColor(top.category)
@@ -861,6 +867,38 @@ private fun AlertBanner(
                     listOfNotNull(until, more).joinToString(" · ").ifEmpty { "Tap for details" },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (solid) Color.White.copy(alpha = 0.9f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (stale) {
+                    Text(
+                        "Couldn't check for new alerts just now",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = if (solid) Color.White else MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Alerts couldn't be checked and none are known: say so on Today rather than show nothing. */
+@Composable
+private fun AlertsUncheckedBanner(onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Couldn't check alerts", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+                Text(
+                    "The National Weather Service's alerts couldn't be reached, so there may be alerts the app can't see. Check weather.gov or local radio.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
                 )
             }
         }

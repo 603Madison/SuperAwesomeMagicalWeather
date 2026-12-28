@@ -474,11 +474,18 @@ private fun DayScreen(state: MiniState, day: DailyForecast?, fmt: Fmt) {
 private fun AlertsScreen(state: MiniState, fmt: Fmt, go: (String) -> Unit, refresh: () -> Unit) {
     val alerts = state.snapshot?.alerts.orEmpty()
     ScreenKeysEffect(ScreenKeys(left = refreshKey(state, refresh), center = if (alerts.isEmpty()) null else "Read"))
+    val failed = state.snapshot?.alertsUnchecked(kotlin.time.Clock.System.now()) == true
     if (alerts.isEmpty()) {
         return Hint(
-            if (state.snapshot?.alertsAvailable == false) "No alert service covers this place." else "No active alerts. You'll get a notification if one is issued (Settings).",
+            when {
+                state.snapshot?.alertsAvailable == false -> "No alert service covers this place."
+                // A failed check is never "no alerts".
+                failed -> "Couldn't check alerts just now. There may be alerts: check local radio or TV, and try again later."
+                else -> "No active alerts. You'll get a notification if one is issued (Settings)."
+            },
         )
     }
+    if (failed) Text("Couldn't check for new alerts; these are the last known.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
     MiniList(screen = Route.ALERTS, count = alerts.size) { i, focus, onFocused ->
         val a = alerts[i]
         MiniRow({ go(Route.alert(a.id)) }, focusRequester = focus, onFocused = onFocused) {

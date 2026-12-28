@@ -75,7 +75,11 @@ class MiniViewModel(app: Application) : AndroidViewModel(app) {
         refreshJob?.cancel()
         refreshJob = viewModelScope.launch {
             _state.update { it.copy(loading = true, message = null) }
-            val result = attempt { container.repository.fetch(place, SourceConfig(), PLAN) }
+            val result = attempt {
+                // A failed alert check keeps the alerts already known rather than emptying the list.
+                container.repository.fetch(place, SourceConfig(), PLAN)
+                    .keepingAlertsFrom(store.snapshot(place.id), kotlin.time.Clock.System.now())
+            }
             result.getOrNull()?.let { snapshot ->
                 store.saveSnapshot(snapshot)
                 // A place added from GPS takes the town name NWS gives its point.
