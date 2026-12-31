@@ -18,10 +18,11 @@ import { Notice, Skeleton } from "../components/ui";
 import { AirCard } from "../components/cards/AirCard";
 import { AuroraCard } from "../components/cards/AuroraCard";
 import { StormCard2 } from "../components/cards/StormCard2";
-import { RainCheckCard } from "../components/cards/RainCheckCard";
 import { RiversCard } from "../components/cards/RiversCard";
 import { TidesCard } from "../components/cards/TidesCard";
 import { PollenCard } from "../components/cards/PollenCard";
+import { AlertStatusNote } from "../components/AlertStatusNote";
+import { alertStatus } from "../lib/alertstatus";
 
 /**
  * The Today workspace: hero across the main columns, hourly and 7-day beside it, and the glance
@@ -40,12 +41,16 @@ export function Today({ onSearch }: { onSearch: () => void }) {
 
   const forecast = useWeather((s) => s.forecast);
   const alerts = useWeather((s) => s.alerts);
+  const alertsFailed = useWeather((s) => s.failedSlices.includes("alerts"));
+  const alertsOkAt = useWeather((s) => s.lastOkAt.alerts);
+  const alertsSource = useWeather((s) => s.alertsSource);
   const nowcast = useWeather((s) => s.nowcast);
   const air = useWeather((s) => s.air);
   const aurora = useWeather((s) => s.aurora);
   const meta = useWeather((s) => s.meta);
   const history = useWeather((s) => s.history);
   const rivers = useWeather((s) => s.rivers);
+  const outages = useWeather((s) => s.outages);
   const tides = useWeather((s) => s.tides);
   const pollen = useWeather((s) => s.pollen);
   const loading = useWeather((s) => s.loading);
@@ -112,6 +117,10 @@ export function Today({ onSearch }: { onSearch: () => void }) {
           <Notice tone="info" onRetry={retry}>The forecast service didn't answer. Retry?</Notice>
         ) : null}
         <AlertBanner alerts={alerts} timeZone={zone} place={home ? { lat: home.lat, lon: home.lon } : null} f={f} />
+        {/* No banner can mean "no alerts" OR "couldn't check": the second must say so here. */}
+        {!error && (alertsFailed || (alertsSource === "iem" && alerts.length > 0)) && (
+          <AlertStatusNote status={alertStatus({ failed: alertsFailed, alerts, lastOkAt: alertsOkAt, source: alertsSource })} timeZone={zone} onRetry={retry} />
+        )}
         {current && (
           <GlanceRow
             aqi={air?.current?.usAqi ?? null}
@@ -122,6 +131,14 @@ export function Today({ onSearch }: { onSearch: () => void }) {
             nowMinutes={nowMin}
             pollenIndex={pollenWorst}
           />
+        )}
+        {/* Front and center (owner, 2026-12-27): the storm card leads the content column,
+            where the phone puts TodayCard.STORM — first movable card under the glance row —
+            not buried in the side rail. Quiet days fall back to the totals card in place. */}
+        {forecast && (
+          <StormCard2 hourly={forecast.hourly} daily={forecast.daily} alerts={alerts} history={history}
+            rivers={rivers} past={forecast.past} outages={outages} placeKey={home ? `${home.lat},${home.lon}` : null}
+            f={f} timeZone={zone} />
         )}
         <div className="today-subgrid">
           {forecast && <HourlyTable hourly={forecast.hourly} f={f} timeZone={zone} />}
@@ -136,11 +153,6 @@ export function Today({ onSearch }: { onSearch: () => void }) {
       <aside className="today-rail" aria-label="At a glance">
         {air && <AirCard air={air} />}
         {day0 && <SunArc sunrise={day0.sunrise} sunset={day0.sunset} nowMinutes={nowMin} />}
-        {forecast && (
-          <StormCard2 hourly={forecast.hourly} daily={forecast.daily} alerts={alerts} history={history}
-            rivers={rivers} f={f} timeZone={zone} />
-        )}
-        <RainCheckCard history={history} daily={forecast?.daily ?? []} f={f} timeZone={zone} />
         {aurora && forecast && (
           <AuroraCard bands={aurora.bands} zone={zone} latitude={home?.lat ?? null} longitude={home?.lon ?? null}
             hourly={forecast.hourly} daily={forecast.daily} />

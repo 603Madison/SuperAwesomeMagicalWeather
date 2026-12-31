@@ -48,6 +48,17 @@ class NwsParsersTest {
     }
 
     @Test
+    fun unknownDescriptionIsDroppedForTheConditionFallback() {
+        // Pease-adjacent sparse stations: NWS literally sends textDescription "Unknown". It is
+        // no description (owner: web printed "Unknown" under the temp while the phone showed a
+        // dash), so null it out and let the icon-derived condition label win everywhere.
+        val raw = Nws.observation().replace("\"Partly Cloudy\"", "\"Unknown\"")
+        val c = NwsParsers.parseObservation(raw, "fallback")
+        assertNull(c.description)
+        assertEquals(WeatherCondition.PARTLY_CLOUDY, c.condition) // the icon still drives the label
+    }
+
+    @Test
     fun parsesHourlyForecast() {
         val hours = NwsParsers.parseHourly(Nws.hourly)
         assertEquals(3, hours.size)

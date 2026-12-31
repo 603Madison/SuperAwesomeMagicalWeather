@@ -1,7 +1,9 @@
 # SuperAwesomeMagicalWeather server: `podman compose up -d` (or `docker compose up -d`).
-# It keeps nothing about its visitors: no accounts, no data (docs/server-api.md). Units, theme and
-# saved places live in each browser's localStorage. The ./data volume only holds a scratch space
-# the server may use for upstream caches; you can back nothing up and lose nothing.
+# No accounts (docs/server-api.md): units, theme and saved places live in each browser's
+# localStorage. The ./data volume holds the one stored exception, browser notifications:
+# vapid.json (the server's push identity) and subscriptions.json (opt-in push subscriptions).
+# Back it up to keep them; lose it and the server starts clean, but every browser that turned
+# notifications on has to turn them on again (a new vapid.json invalidates old subscriptions).
 services:
   superawesomemagicalweather:
     image: ghcr.io/603madison/superawesomemagicalweather:latest
@@ -22,7 +24,11 @@ services:
       # only (above), point the proxy at http://127.0.0.1:8085, then set the address people use
       # and trust the proxy's X-Forwarded-* headers.
       # SAMW_PUBLIC_URL: https://weather.example.com
-      # SAMW_TRUST_PROXY: "true"
+      # SAMW_TRUST_PROXY: "true"         # also makes per-client rate limits see real addresses
+      # Per-client request budgets (0 turns one off); the defaults suit normal use of the web app.
+      # SAMW_RATE_LIMIT_PER_MIN: 300     # every /api/ call
+      # SAMW_FIELD_RATE_LIMIT_PER_MIN: 60
+      # SAMW_POLLEN_RATE_LIMIT_PER_HOUR: 30
       # Optional keyless-parity upgrades, the same services the mobile app offers (README › Sources):
       # SAMW_OWM_KEY:            # OpenWeatherMap: coverage outside the NWS grid
       # SAMW_AIRNOW_KEY:         # AirNow: preferred over the Open-Meteo CAMS air-quality model
@@ -31,12 +37,17 @@ services:
       # falling back to NWS silently when it's stale or unreachable. The URL speaks the weewx skin
       # JSON, clientraw.txt or Cumulus realtime.txt, auto-detected (docs/server-api.md).
       # SAMW_WEEWX_URL: http://192.168.1.20/weewx/northvane.json
+      # SAMW_WEEWX_LAT: "43.2229"        # where the station is: REQUIRED for it to be used, and
+      # SAMW_WEEWX_LON: "-71.0473"       # only places within SAMW_WEEWX_RADIUS_KM (8) get it
+      # SAMW_WEEWX_RADIUS_KM: "8"
       # SAMW_WEEWX_AUTH: none            # none | basic | bearer | header
       # SAMW_WEEWX_USER / SAMW_WEEWX_SECRET / SAMW_WEEWX_HEADER
       # SAMW_WEEWX_NAME: Back garden
       # Browser notifications (opt-in; the one thing stored about visitors — see docs/server-api.md).
       # They need the site served over HTTPS or opened as localhost; subscriptions live in
       # ./data/subscriptions.json and vanish with the volume.
+      # SAMW_VAPID_SUBJECT: mailto:you@example.com   # push contact (default: the project's URL)
+      # SAMW_MAX_SUBSCRIPTIONS: 500
       # The server's time: only affects log timestamps.
       TZ: America/New_York
     healthcheck:

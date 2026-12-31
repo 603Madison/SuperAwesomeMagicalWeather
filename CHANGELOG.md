@@ -11,6 +11,85 @@ and versions follow [Semantic Versioning](https://semver.org/).
 ### Fixed
 - **Finding a city or ZIP code on phones without Google**: typing a place found nothing there, because Android leaves place search to a Google app. The app now asks Open-Meteo's free geocoder when the phone has no place search of its own, as the desktop and Mini apps already do. Only the text you type is sent. On phones with a built-in place search nothing changes.
 
+## [2.12.0] - 2026-12-28
+
+Fixes from a full review of the 2.5–2.11 work: the server, the web app, the storm and risk ratings, and the release process.
+
+### Security
+- **Server:** rate limits on every API route (stricter for map layers and pollen), so nobody can run up your Google Pollen bill or Open-Meteo quota. Web-push subscriptions only accept real browser push services, are capped in number, and the server no longer sends requests to addresses a visitor chooses. The Content Security Policy also forbids `<base>` and plugins. New settings: see server/README.md.
+- **Server:** the home WeeWX station is used only for places within its radius (set `SAMW_WEEWX_LAT`/`SAMW_WEEWX_LON`); before, every place showed the station's readings.
+
+### Fixed
+- **Alerts on the server and web app:** the same failure as 2.11.10's: a weather.gov outage left a pre-storm "no alerts" answer cached for up to 24 hours. Now the Iowa Environmental Mesonet backs it up, a failed check is shown as "Couldn't check alerts" with the last known alerts, and one event is never notified twice.
+- **Web notifications** never arrived (the service worker read its token from storage it can't reach); Settings › Test notification now sends a real push.
+- **Morning drive** counted snow only from midnight, so an evening dump read "Roads looking fine"; it now counts from 6 PM the evening before.
+- **School and work closures** no longer change with a separate storm days later.
+- **Power outage** "Very high" needs a real ice, snow, thunder or heat threat, not a 20% chance of thunder.
+- **Flood:** coastal and lakeshore alerts get their own levels (a Coastal Flood Warning read as an inland "Flooding expected"); a Hydrologic Outlook no longer shows a blank chip ("Flooding unlikely").
+- **Storm totals** are a best estimate again (the middle of a forecast range, not its top), on the phone, web and server alike.
+- **Frost tonight** warns gardeners at the spring and fall threshold again, not only for December's hard frosts.
+- **Storm card:** units follow your setting everywhere (no more "mph" in metric or doubled ″), the chart shows each peak in its own unit, the "Storm passed" recap covers the whole storm and only says what's true, and black ice says "likely" or "possible" as it is.
+- **Server:** the OpenWeatherMap fallback works (it sent the wrong parameters); outages never show a total for the wrong area; rain isn't overstated in snow; the Tonight push can't be skipped; Safari push works.
+- **Web:** the outage row names the right town after switching places; the radar's keys no longer hijack buttons; the radar loads on its own, so the app opens faster.
+- Mini can't crash on an unusual time zone; the river's rise counts for today only.
+
+### Added
+- Off switches for the closures, morning drive and flood ratings (Settings › Today, under "In each day's details"), and for Mini's risk lines.
+
+### Changed
+- Releases now test the server and web app before publishing, the container image is built from the released commit (betas don't move `:latest`), and F-Droid changelogs are checked for length.
+
+## [2.11.10] - 2026-12-28
+
+An urgent fix for alerts, released on its own during the Dec 28 storm.
+
+### Fixed
+- **"No active alerts" while alerts were in effect.** When weather.gov's alert service failed (it answered every request with an error during the storm), the app treated the failure as "no alerts", and a refresh that failed outright left an old snapshot on screen as if it were current. Now:
+  - When weather.gov doesn't answer, alerts come from the Iowa Environmental Mesonet's copy of the National Weather Service's warnings, watches and advisories, marked as such (without their full text).
+  - If that fails too, Alerts, Today, Mini and the watch say **"Couldn't check alerts"** and keep the last known alerts that haven't ended. Alerts last checked more than 75 minutes ago count as unchecked.
+  - One event is never notified twice when the source changes, and "No active alerts" names your place rather than the Weather Service's nearest town.
+
+## [2.11.9] - 2026-12-28
+
+### Added
+- **The storm tracker v3 came to the phone**: the intensity strip is now a drawn curve — stacked rain/snow/ice bars with the gust line riding over them, a now marker, and unit hints in the corners — and **tapping the chart picks an hour** and captions its exact numbers (the phone's answer to the web's hover). The window line counts down ("Tomorrow 8 AM → Tue 6 AM · in 11 h") and the risk chips carry their 0–100 scores like the web meters. All models unchanged — same core code as web.
+- **The mini app shows the risk verdicts** (mini feature assessment, 2026-12-28): a terse "Risks: tomorrow power high, tomorrow flood high" line under the storm totals on the home screen, and a full **Risks** section on every day's detail screen — power outage, flood, black ice, school & work, stores & deliveries, morning drive — using the exact thresholds and `StormV2Text` wording of the full apps. The data was already inside mini's downloaded snapshot (`Outlooks.annotate` runs in core), so this costs zero extra bytes and the verdicts can never drift between apps.
+
+### Changed
+- **The web storm curve names its units** (owner: "put units on the chart, or at least let me hover"): the legend now reads "rain (in/h) · gusts (mph)", the plot corners print each series' peak, and every hour carries a full-height hover column with that hour's exact snow/rain/ice/gust numbers.
+### Fixed
+- **7-day temperatures could vanish on wide screens** (owner: "why is tomorrow missing temperatures?"): at ≥1440px the day rows hide their outer temperature columns and draw the numbers inside the range bar — but a day with a flat temperature range (a warm, wet storm day that never cools off) gets a bar too narrow to hold them, and the numbers disappeared entirely. Rows with a bar under the label threshold now restore the outer temperatures for just that row.
+
+## [2.11.8] - 2026-12-28
+
+### Added
+- **The storm card is now the A2 dashboard** (owner mockup approval): a countdown header, the unboxed stats line (rain/snow/ice, peak gust *and when*, heaviest hour, hours-over-40), one SVG curve that stacks the hourly precipitation bars under a continuous gust line with begin/now/end markers, three data-derived "what to expect" sentences, and risk meters showing each verdict with its 0–100 score bar (tap for the same why-lists).
+- **A live utility-outage row** — the feature the owner asked for: "% and number of people out of power in your town." New `/api/outages` reads the same public feed Eversource's own map polls (Eversource territory: the seacoast and western NH), best-effort and schema-tolerant, cached 5 minutes, degrading silently when a utility reshuffles its JSON. Counts are the utility's, refreshed on their cadence.
+- **The storm tracker persists for a day after a storm** and shows history (owner: "make it persist for a day or so after the storm, and show historical information"). New `/api/forecast?past=N` returns the hours *behind* now (Open-Meteo analysis — labelled as estimates, not station logs); the card snapshots itself to localStorage while live and, once the trigger lapses, returns for ~36 h as a "Storm passed" recap of what actually fell versus what was forecast.
+
+### Changed
+- **Gusts no longer cause delays or closures** (owner: "gusts should not cause delays and closings, that is inaccurate"). The school model's 25-mph wind term is gone entirely, and the stores model's outage bonus now only counts when the outage's own cause is ice/snow weight — not a windy day that happens to knock a line down. Wind was the last non-precipitation factor in closures; golden vectors (model 7) add pin cases for both sides of the stores gate.
+
+## [2.11.7] - 2026-12-28
+
+*(Not tagged separately — v2.11.8 was cut before this build could clear the flaky iOS pool, so the wind-label fix below shipped inside **v2.11.8**. Documented here for the changelog record.)*
+
+### Changed
+- **The web hourly rail speaks plainly** (owner: "wtf is the wind speed? nobody is going to know what g22 means" — issue #34). The wind cell now shows its unit — `↘ 8 mph` — instead of a bare number, and gusts get their own spelled-out line (`gust 24`) whenever they matter: at least 8 mph above the wind, or 20 mph outright (the phone's bolding rule). Rain amounts carry their unit too (`0.03″`, or `0.8 mm` in metric), so every number in the rail says what it is.
+
+## [2.11.6] - 2026-12-28
+
+### Changed
+- **Storm card, front and center on the web** (owner: "it should be front and center, not buried down at the bottom of the list"): the Today page now puts the storm cockpit at the head of the content column — exactly where the phone orders `TodayCard.STORM`, first under the alerts and glance row — instead of third in the side rail. Quiet days fall back to the totals card in the same prominent spot.
+- **The web hourly forecast got the redesign** (owner: "it takes up half the page lol"): a 36-hour, 11-column table became a compact sideways rail in the phone's shape — one slim column per hour (time, icon, temp, feels, precip with amount, wind with gusts, thunder marker), grouped under day tags, with the temperature sparkline kept on top. The full humidity/dew-point/clouds table collapses into a "Full table" disclosure one click away, and per-hour details ride in tooltips. Roughly 430px of scroll-locked table became ~200px of glanceable rail.
+- **"Did it rain?" retired by default**: the card is gone from the web entirely, and the phone's copy now starts hidden (the Today-card settings can still switch it back on for anyone who liked it; anyone who had it on deliberately keeps it).
+- **Fixed "Unknown" weather on the web**: a sparse NWS aviation station (Pease AFB does this nightly) reports its textDescription as the literal word "Unknown", which the web hero and browser tab printed under the temperature while the phone showed its dash. Both the server and the mobile parser now treat that word as *no* description, so every surface falls back to the icon-derived condition ("Fair", "Mostly Cloudy"…) — and when the icon is genuinely unusable, the web now shows the phone's em dash instead of the word "Unknown".
+
+## [2.11.5] - 2026-12-27
+
+### Changed
+- **Very high is now reserved for the events that actually flatten grids** (owner: Portsmouth jumping Elevated → Very high on ten extra mph of bare-tree gusts — "very high should be like a category 4 hurricane or record-breaking ice storm, and this is not that"). The outage model caps at **High** whenever no physical wire-carrier (ice, wet snow, thunder, heat) is in play and the NWS product is below the major tier (Ice Storm Warning, Extreme Wind Warning, Hurricane Warning unlock the red): the 56 mph, 3.8-in Monday nor'easter reads High, the 0.5″ ice storm still reads Very high, the hurricane stays red. This replaces the earlier wind-only ceiling, which a saturated-ground note or a watch quietly unlocked. Golden vectors (model 6) pin both ends — "bare 56 mph nor'easter stops at high" and "hurricane warning keeps its red" — identically on phone and web.
+
 ## [2.11.4] - 2026-12-25
 
 ### Changed

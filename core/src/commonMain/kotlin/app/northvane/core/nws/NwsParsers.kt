@@ -88,7 +88,9 @@ object NwsParsers {
 
     fun parseObservation(json: String, fallbackStationName: String?): CurrentConditions {
         val p = root(json).obj("properties") ?: throw ParseException("Observation has no properties")
-        val description = p.str("textDescription")?.takeIf { it.isNotBlank() }
+        // Server Nws.kt's rule, mirrored: NWS's literal "Unknown" (sparse station obs) is no
+        // description, so the UI's condition.label fallback wins instead of printing the word.
+        val description = p.str("textDescription")?.takeIf { it.isNotBlank() && !it.equals("Unknown", ignoreCase = true) }
         val icon = NwsIcons.parse(p.str("icon"))
         val temperature = p.quant("temperature")?.toCelsius()
         val humidity = p.quant("relativeHumidity")?.toPercent()
@@ -250,6 +252,12 @@ object NwsParsers {
         }
     }
 
+    private val VTEC = Regex("""/[OTEX]\.[A-Z]{3}\.([A-Z]{4})\.([A-Z]{2})\.([A-Z])\.(\d{4})\.""")
+
+    /** "KGYX.HW.W.0003" from a P-VTEC string like "/O.NEW.KGYX.HW.W.0003.261228T1800Z-261229T0600Z/". */
+    internal fun vtecKey(vtec: String): String? =
+        VTEC.find(vtec)?.groupValues?.let { "${it[1]}.${it[2]}.${it[3]}.${it[4]}" }
+
     fun parseAlerts(json: String): List<WeatherAlert> {
         val features = root(json).arr("features").orEmpty()
         return features.mapNotNull { feature ->
@@ -268,6 +276,7 @@ object NwsParsers {
                 }
                 .minByOrNull { it.second }?.first
             WeatherAlert(
+                vtec = p.obj("parameters")?.arr("VTEC")?.firstNotNullOfOrNull { v -> (v as? kotlinx.serialization.json.JsonPrimitive)?.content?.let(::vtecKey) },
                 id = id,
                 threadId = oldestReference ?: id,
                 event = event,

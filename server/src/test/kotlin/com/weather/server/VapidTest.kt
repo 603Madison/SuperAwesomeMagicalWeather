@@ -77,7 +77,11 @@ class VapidTest {
         // aud is the endpoint ORIGIN: the explicit default :443 folds away.
         assertEquals("https://push.example.com", claims.str("aud"))
         assertEquals(VapidKeys.SUBJECT, claims.str("sub"))
-        assertEquals("mailto:samw@localhost", claims.str("sub"))
+        assertEquals("https://github.com/603Madison/SuperAwesomeMagicalWeather", claims.str("sub"))
+        // An operator contact (SAMW_VAPID_SUBJECT) replaces it.
+        val custom = keys.jwtFor("https://web.push.apple.com/abc", now, subject = "mailto:ops@example.org")
+        val customClaims = LenientJson.parseToJsonElement(String(decoder.decode(custom.split('.')[1]))).asObj()!!
+        assertEquals("mailto:ops@example.org", customClaims.str("sub"))
         assertEquals(now.epochSecond + VapidKeys.JWT_LIFETIME_SECONDS, claims.long("exp")!!)
         assertEquals(12L * 3_600, VapidKeys.JWT_LIFETIME_SECONDS) // the contract's 12 h
 

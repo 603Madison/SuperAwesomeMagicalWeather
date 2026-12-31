@@ -78,7 +78,13 @@ class WeatherCache(private val files: TextFiles) {
             mutex.withLock {
                 val existing = runCatching { NorthvaneJson.decodeFromString(WeatherSnapshot.serializer(), files.read(fileFor(locationId))!!) }.getOrNull()
                     ?: return@withLock
-                writeLocked(existing.copy(alerts = alerts))
+                writeLocked(
+                    existing.copy(
+                        alerts = alerts, alertsCheckFailed = false, alertsViaBackup = alerts.any { it.viaBackup },
+                        // A background check counts as a check: the screens trust alerts by this time.
+                        sectionTimes = existing.sectionTimes + (app.northvane.core.model.Section.ALERTS to kotlin.time.Clock.System.now()),
+                    ),
+                )
             }
         }
     }

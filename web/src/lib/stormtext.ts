@@ -7,7 +7,7 @@
 // exactly as the Kotlin object's doc asks.
 
 import type { Formatter } from "./units";
-import type { ClosureBand, ClosureFactor, ClosureFactorKind, ClosureRisk } from "./closures";
+import type { ClosureBand, ClosureFactor, ClosureRisk } from "./closures";
 import type { DriveLevel, DriveReason, DriveReasonKind, DriveWindow, DriveWindowName } from "./drive";
 import type { FloodFactor, FloodFactorKind, FloodRisk } from "./flood";
 
@@ -37,22 +37,35 @@ export function storesBand(band: "NONE" | "POSSIBLE" | "LIKELY" | "SHUT"): strin
   }
 }
 
-/** StormV2Text.closureFactor — why a closure tier scored the way it did; one short line per kind. */
-export function closureFactor(kind: ClosureFactorKind): string {
-  switch (kind) {
+/**
+ * StormV2Text.closureFactor — why a closure tier scored the way it did; one short line per
+ * factor. Reads the whole factor, not just its kind (2026-12-28 review): the temperature line
+ * says whether the commute softened the event (a thaw) or raised it (deep cold), and black ice
+ * reads "likely" only when the morning-ice estimate says LIKELY.
+ */
+export function closureFactor(factor: ClosureFactor): string {
+  switch (factor.kind) {
     case "SNOW_BY_COMMUTE": return "snow on the roads by the morning commute";
     case "SNOW_IN_COMMUTE": return "snow falling during the commute";
-    case "BLACK_ICE": return "black ice likely on untreated roads";
+    case "BLACK_ICE": return blackIceLine(factor);
     case "ICE": return "ice glazing the roads";
-    case "COMMUTE_TEMP": return "commute temperature softening the event";
+    case "COMMUTE_TEMP":
+      return bitterCold(factor)
+        ? "bitter cold keeping roads bad and buses grounded"
+        : "a thawing commute softening the event";
     case "OVERNIGHT_PEAK": return "storm peaking while the plow queue builds";
     case "EARLY_END": return "storm finishing before dawn gives roads a head start";
-    case "WIND": return "wind slowing or cutting bus runs";
     case "STORES_SNOW": return "deep snow blocking lots and deliveries";
     case "BACK_TO_BACK": return "back-to-back storm days: lots never fully cleared";
-    case "OUTAGE": return "a likely power outage keeps staff and registers home";
+    case "OUTAGE": return "a likely ice-or-snow outage keeps staff and registers home";
   }
 }
+
+/** Closures adds the temperature factor at <= -18 °C (raises) or >= -1 °C (softens). */
+const bitterCold = (factor: ClosureFactor): boolean => (factor.value ?? 0) <= -18;
+
+const blackIceLine = (factor: ClosureFactor): string =>
+  factor.likelihood === "likely" ? "black ice likely on untreated roads" : "black ice possible on untreated roads";
 
 /** StormV2Text.driveWindow — drive-ability window names for the roll-up pills. */
 export function driveWindow(name: DriveWindowName): string {
@@ -105,7 +118,9 @@ export function stormWindow(from: string, to: string): string {
 /** StormV2Text.floodLevel — flood chip: level line under the "Flood risk" title. */
 export function floodLevel(level: "LOW" | "ELEVATED" | "HIGH" | "VERY_HIGH"): string {
   switch (level) {
-    case "LOW": return ""; // no chip when there is no story
+    // 2026-12-28 review (StormV2Text.kt): this was "", so a Hydrologic Outlook (the one product
+    // that shows a LOW chip) rendered a blank verdict.
+    case "LOW": return "Flooding unlikely";
     case "ELEVATED": return "Flooding possible";
     case "HIGH": return "Flooding likely where water collects";
     case "VERY_HIGH": return "Flooding expected: stay clear of low water";
@@ -177,18 +192,17 @@ export function describeClosure(factor: ClosureFactor, fmt: Formatter): string {
   switch (factor.kind) {
     case "SNOW_BY_COMMUTE": return `${fmt.snow(v)} on the roads by the morning commute`;
     case "SNOW_IN_COMMUTE": return `${fmt.snow(v)} falling during the commute`;
-    case "BLACK_ICE": return "black ice likely on untreated roads";
+    case "BLACK_ICE": return blackIceLine(factor);
     case "ICE": return `${fmt.precipitation(v)} of ice glazing the roads`;
     case "COMMUTE_TEMP":
-      return (v ?? 0) <= -18
+      return bitterCold(factor)
         ? `bitter cold on the commute (${fmt.temperatureWithUnit(v)})`
         : `a thawing commute (${fmt.temperatureWithUnit(v)})`;
     case "OVERNIGHT_PEAK": return "storm peaking while the plow queue builds";
     case "EARLY_END": return "storm finishing before dawn gives roads a head start";
-    case "WIND": return `wind to ${fmt.windSpeed(v)} slowing bus runs`;
     case "STORES_SNOW": return `${fmt.snow(v)} of snow in the lots`;
     case "BACK_TO_BACK": return "back-to-back storm days: lots never fully cleared";
-    case "OUTAGE": return "a likely power outage keeps staff and registers home";
+    case "OUTAGE": return "a likely ice-or-snow outage keeps staff and registers home";
   }
 }
 

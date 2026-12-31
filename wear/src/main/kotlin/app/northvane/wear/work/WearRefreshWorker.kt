@@ -60,7 +60,8 @@ class WearRefreshWorker(context: Context, params: WorkerParameters) : CoroutineW
             val age = cached?.let { Duration.between(it.snapshot.fetchedAt, now) }
             if (age == null || age >= FULL_REFRESH_AFTER || (forced && age >= Duration.ofMinutes(10))) {
                 container.refresh(place, settings.nextHourRain).getOrNull()?.let { fresh ->
-                    if (fresh.snapshot.alertsAvailable) alerts = fresh.snapshot.alerts
+                    // A failed check isn't "no alerts": nothing to notify from it.
+                    if (fresh.snapshot.alertsAvailable && !fresh.snapshot.alertsCheckFailed) alerts = fresh.snapshot.alerts
                 }
             } else if (settings.nextHourRain) {
                 attempt { container.nowcast.next(place.point) }.getOrNull()?.let { steps ->

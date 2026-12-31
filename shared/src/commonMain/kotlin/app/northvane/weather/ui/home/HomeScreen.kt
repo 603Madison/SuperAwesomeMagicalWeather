@@ -236,19 +236,29 @@ private fun HomeContent(
     // the snapshot's alerts, and the 6 h stage change of the nearest gauge within 15 km while
     // river data is on.
     val riverChange6hM = if (state.settings.waterEnabled) StormV2.riverChange6hM(listOfNotNull(snapshot?.water?.river)) else null
-    val stormV2 = remember(snapshot, storm, zone, state.settings.outageRiskEnabled, riverChange6hM) {
+    // Each risk on the card switches off on its own (settings "In each day's details").
+    val stormToggles = StormV2Toggles(
+        closures = state.settings.closuresEnabled,
+        drive = state.settings.driveEnabled,
+        flood = state.settings.floodEnabled,
+        morningIce = state.settings.morningIceEnabled,
+    )
+    val stormV2 = remember(snapshot, storm, zone, state.settings.outageRiskEnabled, riverChange6hM, stormToggles) {
         if (storm != null) snapshot?.let {
             StormV2.view(
                 it.hourly, it.daily, storm, zone, kotlin.time.Clock.System.now(), state.settings.outageRiskEnabled,
                 history = it.history?.days.orEmpty(), alerts = it.alerts, riverChange6hM = riverChange6hM,
+                toggles = stormToggles,
             )
         } else null
     }
-    val mornings = remember(snapshot, zone, state.settings.stormEnabled, riverChange6hM) {
+    val mornings = remember(snapshot, zone, state.settings.stormEnabled, riverChange6hM, stormToggles) {
         if (state.settings.stormEnabled) snapshot?.let {
             StormV2.mornings(
                 it.daily, it.hourly, zone,
                 history = it.history?.days.orEmpty(), alerts = it.alerts, riverChange6hM = riverChange6hM,
+                today = kotlin.time.Clock.System.now().atZone(zone).toLocalDate(),
+                toggles = stormToggles,
             )
         }.orEmpty() else emptyMap()
     }
@@ -380,8 +390,12 @@ private fun HomeContent(
                                     } else {
                                         null
                                     },
+                                    stale = snapshot.alertsUnchecked(now),
                                 )
                             }
+                        } else if (snapshot.alertsUnchecked(now) && state.shows(Section.ALERTS)) {
+                            // Never a quiet Today when alerts couldn't be checked: there may be some.
+                            item(key = "alerts-failed") { AlertsUncheckedBanner(onOpenAlerts) }
                         }
 
                         // At a glance: air, UV, pollen and the sun as chips, unless one of them matters today.
@@ -831,6 +845,8 @@ private fun AlertBanner(
     f: UnitFormatter? = null,
     /** When the worst of [WeatherAlert] is, from the storm timeline, if it's on. */
     timeline: ((WeatherAlert) -> String?)? = null,
+    /** The latest check failed: these are the last alerts known. */
+    stale: Boolean = false,
 ) {
     val top = AlertClassifier.mostUrgent(alerts) ?: return
     val color = alertColor(top.category)
@@ -861,6 +877,38 @@ private fun AlertBanner(
                     listOfNotNull(until, more).joinToString(" · ").ifEmpty { "Tap for details" },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (solid) Color.White.copy(alpha = 0.9f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (stale) {
+                    Text(
+                        "Couldn't check for new alerts just now",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = if (solid) Color.White else MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Alerts couldn't be checked and none are known: say so on Today rather than show nothing. */
+@Composable
+private fun AlertsUncheckedBanner(onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Couldn't check alerts", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+                Text(
+                    "The National Weather Service's alerts couldn't be reached, so there may be alerts the app can't see. Check weather.gov or local radio.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
                 )
             }
         }

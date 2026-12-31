@@ -269,7 +269,7 @@ class WeatherRepositoryTest {
         assertEquals(DetailSource.GRID, today.detailSource)
         assertEquals(96.0, today.gustMaxKph!!, 1e-9)
         assertEquals(12.0, today.precipitationMm!!, 1e-9)
-        assertEquals(OutageLevel.VERY_HIGH, today.outageRisk!!.level, "60 mph gusts with leaves on")
+        assertEquals(OutageLevel.HIGH, today.outageRisk!!.level, "60 mph gusts with leaves on: wind alone caps at HIGH (2026-12-27 owner rule)")
         val hour = snapshot.hourly.first()
         assertEquals(96.0, hour.windGustKph!!, 1e-9)
         assertEquals(2.0, hour.precipitationMm!!, 1e-9) // 12 mm over 6 h

@@ -18,31 +18,32 @@ import path from "node:path";
 
 import { tonightFacts as appFacts, tonightSentences as appSentences } from "../src/lib/tonight.ts";
 import { wallToEpoch } from "../src/lib/time.ts";
+import { fakeIndexedDB } from "./fake-indexeddb.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ZONE = "America/New_York";
 const NOW = wallToEpoch("2026-12-21T21:30", ZONE); // a Monday-evening poke at Athens, GA
 
 // ---------- the worker, loaded as a script scope (function declarations become context globals) ----------
-function loadWorker(pokes) {
+// The worker reads its token and units from IndexedDB (it has no localStorage): each worker gets
+// a fresh fake database seeded the way the page leaves it after subscribing.
+function loadWorker(pokes, { idb = seededIdb() } = {}) {
   const src = readFileSync(path.join(here, "..", "public", "sw.js"), "utf8");
   const shown = [];
-  const storage = {
-    getItem: (k) => (k === "samw-web.push.token" ? "tok" : JSON.stringify({ state: { units: "metric" } })),
-  };
+  const fetched = [];
   const ctx = vm.createContext({
     self: {
       addEventListener: () => {},
-      localStorage: storage,
+      indexedDB: idb,
       registration: { showNotification: async (title, opts) => shown.push({ title, ...opts }) },
       clients: { matchAll: async () => [], openWindow: async () => {} },
       location: { origin: "http://127.0.0.1" },
       skipWaiting: () => {},
     },
-    localStorage: storage,
     URL,
     URLSearchParams,
-    fetch: async (url) => {
+    fetch: async (url, init) => {
+      fetched.push({ url, token: init?.headers?.["X-SAMW-Push-Token"] ?? null });
       const body = pokes[url.split("?")[0]] ?? null;
       return body == null
         ? { ok: false, status: 404, json: async () => ({}) }
@@ -51,7 +52,13 @@ function loadWorker(pokes) {
     console,
   });
   vm.runInContext(src, ctx);
-  return { ctx, shown };
+  return { ctx, shown, fetched };
+}
+
+function seededIdb(entries = { "push.token": "tok", units: "metric" }) {
+  const idb = fakeIndexedDB();
+  idb.seed("samw-web-worker", "kv", entries);
+  return idb;
 }
 
 // vm-context arrays/objects come from a different realm: node:assert's strict deepEqual rejects

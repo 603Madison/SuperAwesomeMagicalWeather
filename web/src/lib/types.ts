@@ -134,6 +134,44 @@ export interface ForecastResponse {
   timeZone: string;
   hourly: HourPeriod[];
   daily: DayPeriod[];
+  /** /api/forecast?past=N (docs/server-api.md): the hours *behind* now, Open-Meteo analysis —
+   * estimates of what actually fell, powering the storm card's post-storm recap. */
+  past?: PastHour[] | null;
+}
+
+/** One past hour on the recap series; wall-time start in the place's zone. */
+export interface PastHour {
+  start: string;
+  temperatureC: number | null;
+  precipMm: number | null;
+  snowCm: number | null;
+  rainMm: number | null;
+  windSpeedKph: number | null;
+  windGustKph: number | null;
+  windDirection: number | null;
+  humidity: number | null;
+  skyCover: number | null;
+  condition: string;
+}
+
+/** /api/outages (docs/server-api.md): best-effort utility counts for the storm card's live row. */
+export interface OutageRegion {
+  name: string;
+  customersOut: number;
+  customersTotal: number | null;
+}
+
+export interface OutageResponse {
+  supported: boolean;
+  utility: string | null;
+  town: string | null;
+  customersOut: number | null;
+  customersTotal: number | null;
+  percent: number | null;
+  regions: OutageRegion[] | null;
+  nearby: OutageRegion[] | null;
+  note: string | null;
+  fetchedAt: string | null;
 }
 
 /** GeoJSON Polygon/MultiPolygon geometry of a storm-based alert area. */
@@ -163,6 +201,9 @@ export interface WeatherAlertItem {
 
 export interface AlertsResponse {
   alerts: WeatherAlertItem[];
+  /** Where the server got them: "iem" when weather.gov's alert service is down and the
+   * Iowa Environmental Mesonet's copy stands in (no full text). Absent = "nws". */
+  source?: "nws" | "iem";
 }
 
 /** 15-minute steps (unix seconds) from Open-Meteo minutely_15; the SPA derives the "Rain in about 20 min" line. */

@@ -5,7 +5,7 @@ import { activePlace, sortedPlaces, useIsDark, useSettings, useWeather } from ".
 import { APP_PALETTES, PALETTES, type ThemeMode } from "../lib/theme";
 import { HEAT_TYPES } from "../lib/hazards";
 import {
-  currentSubscription, getPrefs, permissionState, pushSupported, showLocalTest, subscribePlace,
+  currentSubscription, getPrefs, permissionState, pushSupported, sendTestNotification, subscribePlace,
   syncPrefs, unsubscribe, type NotifyPrefs,
 } from "../lib/push";
 import { WeatherCard } from "../components/WeatherCard";
@@ -237,6 +237,7 @@ function NotificationsCard() {
   const [prefs, setPrefs] = useState<NotifyPrefs>(() => (home ? getPrefs(home.nickname) : { ...getPrefs("") }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [testNote, setTestNote] = useState<string | null>(null);
 
   // Re-read which place this browser watches when the active place changes.
   useEffect(() => {
@@ -331,12 +332,24 @@ function NotificationsCard() {
             Defaults follow the server contract: warnings and watches on; advisories, statements and
             the tonight summary off; rain heads-ups on.
           </p>
-          <button type="button" className="secondary-button test-note-button" onClick={() => void showLocalTest(home)}>
+          <button
+            type="button"
+            className="secondary-button test-note-button"
+            disabled={busy}
+            onClick={async () => {
+              setTestNote("Sending…");
+              const r = await sendTestNotification(home);
+              setTestNote(
+                r.mode === "server" ? "Sent through your server — it should pop up within a few seconds, the same way a warning would."
+                  : r.mode === "local" ? "Your server doesn't offer a server-side test yet, so this one was drawn by the browser: it proves the permission, not the full delivery path."
+                    : r.message,
+              );
+            }}
+          >
             <Bell size={15} aria-hidden="true" /> Send a test notification
           </button>
-          <p className="fineprint muted">
-            The test is drawn locally, like the app's own test banner — it proves the permission
-            and the delivery channel without inventing a fake warning for the server queue.
+          <p className="fineprint muted" role="status">
+            {testNote ?? "The test travels the real path: your server queues it, pokes this browser, and the background worker fetches and shows it."}
           </p>
         </>
       )}

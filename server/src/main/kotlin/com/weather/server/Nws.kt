@@ -237,10 +237,17 @@ data class AlertOut(
     val senderName: String?,
     /** The alert's GeoJSON shape as weather.gov sent it; null when it covers whole counties. */
     val geometry: JsonElement?,
+    /**
+     * The VTEC event identity ("GYX.HW.W.3"), when the alert has one: the same for weather.gov
+     * and the IEM backup, so notifications don't repeat an alert when the source flips. In-memory
+     * only, never part of the response.
+     */
+    @kotlinx.serialization.Transient val eventKey: String? = null,
 )
 
+/** [source]: `nws` (weather.gov), or `iem` when weather.gov failed and the IEM backup answered. */
 @Serializable
-data class AlertsBody(val alerts: List<AlertOut>)
+data class AlertsBody(val alerts: List<AlertOut>, val source: String = "nws")
 
 /** One quantity from the NWS gridpoint forecast: values over time intervals, all metric. */
 class GridSeries(val entries: List<Entry>) {
@@ -363,7 +370,11 @@ object NwsApi {
     /** Latest observation (mobile NwsParsers.parseObservation + JsonExt.quant), metric, null-safe. */
     fun parseObservation(element: JsonElement, fallbackStationName: String?): Observed {
         val p = element.asObj()?.obj("properties") ?: throw ApiError.upstream("The observation has no data.")
-        val description = p.str("textDescription")?.takeIf { it.isNotBlank() }
+        // NWS spells out "Unknown" for sparse aviation observations (Pease AFB does it every
+        // evening); that is no description, not a description. null lets every client fall back
+        // to its icon-derived label instead of printing the word (owner: web hero read
+        // "Unknown" under 45° while the phone showed a dash).
+        val description = p.str("textDescription")?.takeIf { it.isNotBlank() && !it.equals("Unknown", ignoreCase = true) }
         val icon = NwsIcons.parse(p.str("icon"))
         val temperature = p.quant("temperature")?.toCelsius()
         val humidity = p.quant("relativeHumidity")?.toPercent()
@@ -512,12 +523,22 @@ object NwsApi {
                 areaDesc = p.str("areaDesc"),
                 senderName = p.str("senderName"),
                 geometry = o["geometry"],
+                eventKey = p.obj("parameters")?.arr("VTEC")?.firstNotNullOfOrNull { vtecKeyOf((it as? JsonPrimitive)?.content) },
             )
-        }.sortedWith(displayOrder)
+        }.sortedWith(alertDisplayOrder)
     }
 
+    /** "/O.CON.KGYX.HW.W.0003.000000T0000Z-261229T0600Z/" → "GYX.HW.W.3" (operational events only). */
+    internal fun vtecKeyOf(vtec: String?): String? {
+        val m = VTEC.find(vtec ?: return null) ?: return null
+        val (office, ph, sig, etn) = m.destructured
+        return IemAlerts.vtecKey(office, ph, sig, etn.toLong())
+    }
+
+    private val VTEC = Regex("/O\\.[A-Z]{3}\\.([A-Z]{4})\\.([A-Z]{2})\\.([A-Z])\\.(\\d{4})\\.")
+
     /** Like the mobile AlertClassifier.displayOrder: warnings first, then severity, then onset. */
-    private val displayOrder: Comparator<AlertOut> =
+    internal val alertDisplayOrder: Comparator<AlertOut> =
         compareBy({ categoryRank(it.event) }, { severityRank(it.severity) }, { startInstant(it) ?: Instant.MAX })
 
     private fun categoryRank(event: String): Int = when {

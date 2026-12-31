@@ -207,6 +207,18 @@ class MiniKeysTest {
         }
     }
 
+    /** The risk verdicts switch off from Settings like every other feature. */
+    @Test
+    fun riskLinesSwitchOffFromSettings() {
+        press(KeyEvent.KEYCODE_6)
+        repeat(5) { press(KeyEvent.KEYCODE_DPAD_DOWN) }
+        compose.onNodeWithText("Risk lines: On").assertExists()
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText("Risk lines: Off", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
     @Test
     fun leftSoftKeyCanBeTheMenuKey() {
         // Many Android flip phones send MENU for the left soft key.

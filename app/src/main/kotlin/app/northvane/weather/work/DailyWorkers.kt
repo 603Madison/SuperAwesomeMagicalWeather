@@ -165,6 +165,7 @@ class TonightWorker(appContext: Context, params: WorkerParameters) : CoroutineWo
                         ice = settings.morningIceEnabled,
                         aurora = settings.auroraEnabled,
                         longitude = location.longitude,
+                        frostClimate = container.climate.cached(location.point),
                     ),
                 )
                 if (lines.isNotEmpty()) notify(applicationContext, location.id, location.displayName, lines)

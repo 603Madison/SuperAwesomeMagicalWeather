@@ -9,6 +9,7 @@ import app.northvane.core.outlook.TodayHeadline
 import app.northvane.core.util.UnitFormatter
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import app.northvane.core.time.*
 
@@ -114,5 +115,37 @@ class HeadlineTest {
         assertEquals(listOf("Frost tonight, low 27°."), hardLines)
         val quiet = app.northvane.core.model.WeatherSnapshot(locationId = "p", fetchedAt = now, timeZoneId = zone.id, hourly = hours())
         assertTrue(app.northvane.core.outlook.TonightDigest.write(quiet, now, zone, f, hourFmt::format, app.northvane.core.outlook.TonightDigest.Options()).isEmpty())
+    }
+    @Test
+    fun gardenFrostIsSeasonAware() {
+        // A clear 0 °C night with no LIKELY frost call from the estimator: December shrugs it
+        // off (the 2026-12-26 recalibration), but in the growing season it is the gardener's
+        // warning again (2026-12-28 review).
+        fun frostLines(at: Instant, climate: app.northvane.core.garden.FrostClimate? = null): List<String> {
+            val local = at.atZone(zone).toLocalDate()
+            val night = (0 until 30).map { i ->
+                val t = at.plusSeconds(i * 3600L)
+                app.northvane.core.model.HourlyForecast(t, if (i in 8..20) 0.0 else 8.0, app.northvane.core.model.WeatherCondition.CLEAR,
+                    false, "Clear", 0, 5.0, null, null)
+            }
+            val snap = app.northvane.core.model.WeatherSnapshot(locationId = "p", fetchedAt = at, timeZoneId = zone.id, hourly = night)
+            assertTrue(night.any { it.time.atZone(zone).toLocalDate() == local })
+            return app.northvane.core.outlook.TonightDigest.write(snap, at, zone, f, hourFmt::format,
+                app.northvane.core.outlook.TonightDigest.Options(garden = true, frostClimate = climate))
+        }
+        val may = Instant.parse("2027-05-12T21:00:00Z") // 5 PM EDT
+        val december = Instant.parse("2026-12-10T22:00:00Z")
+        assertEquals(listOf("Frost tonight (low 32°): cover tender plants."), frostLines(may))
+        assertTrue(frostLines(december).isEmpty())
+        // With the place's own frost dates: a mid-April 0 °C night before a May 20 median last
+        // frost is still the routine-frost season; a June one is inside the growing season.
+        val climate = app.northvane.core.garden.FrostClimate(
+            lastSpringFrost = 140, lastSpringFrostLate = 155, firstFallFrost = 270, firstFallFrostEarly = 255,
+            firstHardFreeze = 290, years = 30, computedAt = now,
+        )
+        assertTrue(frostLines(Instant.parse("2027-04-14T21:00:00Z"), climate).isEmpty())
+        assertEquals(1, frostLines(Instant.parse("2027-06-02T21:00:00Z"), climate).size)
+        assertTrue(app.northvane.core.outlook.TonightDigest.inGrowingSeason(LocalDate.of(2027, 4, 1), null))
+        assertFalse(app.northvane.core.outlook.TonightDigest.inGrowingSeason(LocalDate.of(2027, 11, 1), null))
     }
 }

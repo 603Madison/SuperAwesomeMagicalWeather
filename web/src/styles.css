@@ -551,6 +551,29 @@ kbd {
 .hourly tbody tr:nth-child(even):hover { background: color-mix(in srgb, var(--on-background) 7%, transparent); }
 .hourly tbody tr:hover { background: color-mix(in srgb, var(--on-background) 5%, transparent); }
 .hourly tbody tr.new-day { border-top: 1px dashed var(--outline); }
+/* The horizontal hourly rail (2026-12-27 redesign): the phone's shape — one slim column per
+   hour, scrolling sideways — replaces the 36-row table as the primary view. Groups are day
+   sections; the tag spans the group's first line, cells sit beside each other below it. */
+.hourly-rail { display: flex; gap: 10px; overflow-x: auto; padding: 2px 2px 8px; scroll-snap-type: x proximity; }
+.hour-group { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; flex: 0 0 auto; padding: 0 6px; }
+.hour-group + .hour-group { border-left: 1px dashed var(--outline-variant); }
+.hour-daytag { width: 100%; letter-spacing: 0.02em; }
+.hour-cell { flex: 0 0 auto; width: 72px; display: flex; flex-direction: column; align-items: center; gap: 1px;
+  padding: 6px 3px 7px; border-radius: 10px; font-size: 12px; scroll-snap-align: start; font-variant-numeric: tabular-nums; }
+.hour-cell:hover { background: color-mix(in srgb, var(--on-background) 6%, transparent); }
+.hour-cell.now { background: color-mix(in srgb, var(--primary) 12%, transparent); }
+.hour-time { color: var(--on-surface-variant); font-weight: var(--w-medium); }
+.hour-temp { font-size: 15px; font-weight: var(--w-semibold); line-height: 1.15; }
+.hour-feels { font-size: 11px; line-height: 1; }
+.hour-precip { color: var(--on-surface-variant); white-space: nowrap; }
+.hour-precip.wet { color: var(--primary); font-weight: var(--w-semibold); }
+.hour-wind { display: inline-flex; align-items: center; gap: 3px; color: var(--on-surface-variant); white-space: nowrap; }
+.hour-gust { font-size: 11px; line-height: 1.1; white-space: nowrap; }
+.hour-cell em, .hour-wind em { font-style: normal; }
+.hour-thunder { font-size: 11px; line-height: 1; }
+.hourly-details { margin-top: 6px; }
+.hourly-details summary { cursor: pointer; }
+.hourly-details .hourly-scroll { margin-top: 10px; }
 .wind-cell { display: inline-flex; align-items: center; gap: 5px; color: var(--on-surface-variant); }
 .wind-cell svg { flex: none; }
 /* The temperature sparkline strip above the table. */
@@ -585,6 +608,11 @@ kbd {
   .daily-bar-lo, .daily-bar-hi { display: inline; }
   .daily-low, .daily-high { display: none; }
   .daily-head { grid-template-columns: 64px 30px 34px minmax(0, 1fr); padding-right: 8px; }
+  /* A day whose range is too narrow to hold the in-bar numbers (warm rainy days sit near-flat)
+     must still show its temperatures — the numbers would otherwise vanish entirely. Restore the
+     outer columns for just that row. (Owner: "why is tomorrow missing temperatures?" 2026-12-28.) */
+  .daily-head.narrow-range { grid-template-columns: 64px 30px 34px 34px minmax(0, 1fr) 34px; }
+  .daily-head.narrow-range .daily-low, .daily-head.narrow-range .daily-high { display: block; }
 }
 .daily-details { display: flex; flex-direction: column; gap: 10px; padding: 4px 0 12px; }
 .daily-halves { display: flex; flex-direction: column; gap: 8px; }
@@ -1335,3 +1363,64 @@ kbd {
   .card, .radar-alert, .alert-list-item, .activity-row { transition: none; }
   .card:hover, .radar-alert:hover, .alert-list-item:hover { transform: none; }
 }
+
+/* ---------- storm card v3 (A2 dashboard + recap, 2026-12-28) ---------- */
+.s2v-title { font-size: 19px; font-weight: 500; }
+.s2v-head { display: flex; align-items: flex-start; gap: 18px; }
+.s2v-products { margin-top: 8px; display: flex; gap: 8px; flex-wrap: wrap; }
+.s2v-chip { font-size: 12px; border-radius: 99px; padding: 3px 11px; border: 1px solid var(--outline-variant); color: var(--on-surface-variant); }
+.s2v-chip.warn { color: #ff8d7e; background: color-mix(in srgb, #ff6d5e 12%, transparent); border-color: transparent; }
+.s2v-chip.watch { color: #f6b641; background: color-mix(in srgb, #f6a821 12%, transparent); border-color: transparent; }
+.s2v-count { margin-left: auto; text-align: right; flex: none; max-width: 45%; }
+.s2v-count b { font-size: 22px; font-weight: 300; }
+.s2v-count span { display: block; font-size: 12px; color: var(--on-surface-variant); margin-top: 3px; }
+.s2v-stats { display: flex; margin: 20px 0 10px; flex-wrap: wrap; row-gap: 14px; }
+.s2v-stat { padding: 0 22px; border-left: 1px solid var(--outline-variant); }
+.s2v-stat:first-child { padding-left: 2px; border-left: none; }
+.s2v-l { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--on-surface-variant); }
+.s2v-v { font-size: 26px; font-weight: 300; line-height: 1.3; margin-top: 2px; white-space: nowrap; }
+.s2v-v em { font-style: normal; font-size: 13px; font-weight: 400; color: var(--on-surface-variant); margin-left: 3px; }
+.s2v-s { font-size: 11.5px; color: var(--on-surface-variant); margin-top: 2px; }
+.s2v-chart { margin: 12px 0 2px; }
+.s2v-legend { display: flex; gap: 16px; justify-content: flex-end; font-size: 11.5px; margin-bottom: 6px; }
+.s2v-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.s2v-legend .s2v-linekey { width: 14px; height: 0; border-radius: 0; border-top: 2px solid #F97316; vertical-align: 3px; }
+.s2v-svg { display: block; width: 100%; height: 128px; }
+.s2v-times { display: flex; margin-top: 4px; font-size: 10.5px; color: var(--on-surface-variant); }
+.s2v-times span { flex: 1 1 0; text-align: center; overflow: visible; white-space: nowrap; }
+.s2v-times span.new-day { color: var(--on-surface); font-weight: 500; }
+.s2v-expect { margin: 18px 0 4px; display: grid; gap: 10px; }
+.s2v-h { font-size: 13px; font-weight: 500; }
+.s2v-row { display: flex; gap: 18px; align-items: baseline; font-size: 13px; }
+.s2v-row b { font-weight: 400; min-width: 128px; white-space: nowrap; }
+.s2v-row p { margin: 0; color: var(--on-surface-variant); line-height: 1.55; }
+.s2v-live { display: flex; align-items: center; gap: 11px; margin: 18px 0 2px; padding: 11px 14px; font-size: 13px;
+  border: 1px solid var(--outline-variant); border-radius: 13px; background: color-mix(in srgb, var(--on-surface) 3%, transparent); }
+.s2v-dot { width: 8px; height: 8px; border-radius: 99px; background: #4CAF7A; flex: none; }
+.s2v-dot.on { background: #ff6d5e; box-shadow: 0 0 0 4px color-mix(in srgb, #ff6d5e 22%, transparent); }
+.s2v-live b { font-weight: 500; }
+.s2v-ltag { margin-left: auto; font-size: 11px; color: var(--on-surface-variant); white-space: nowrap; }
+.s2v-meters { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 28px; margin-top: 18px; }
+@media (max-width: 640px) { .s2v-meters { grid-template-columns: 1fr; } }
+.s2v-meter { display: grid; gap: 5px; padding: 4px 2px; border: none; background: none; color: inherit;
+  font: inherit; text-align: left; border-radius: 10px; cursor: pointer; }
+.s2v-meter:hover { background: color-mix(in srgb, var(--on-surface) 5%, transparent); }
+.s2v-mtop { display: flex; align-items: baseline; gap: 10px; font-size: 13.5px; }
+.s2v-mname { flex: 1; }
+.s2v-mtop s { text-decoration: none; font-size: 11px; color: var(--on-surface-variant); font-variant-numeric: tabular-nums; }
+.s2v-mbar { display: block; height: 5px; border-radius: 99px; background: color-mix(in srgb, var(--on-surface) 10%, transparent); overflow: hidden; }
+.s2v-mbar i { display: block; height: 100%; border-radius: 99px; }
+.s2v-mwhy { font-size: 11.5px; line-height: 1.45; }
+.s2v-recap .s2v-title { opacity: 0.92; }
+.s2v-oneline { margin: 14px 0 0; font-size: 13px; color: var(--on-surface-variant); line-height: 1.6; }
+
+/* Storm curve units + hover columns (2026-12-28) */
+.s2v-plot { position: relative; }
+.s2v-hit:hover, .s2v-hit.active { fill: color-mix(in srgb, var(--on-surface) 8%, transparent); }
+.s2v-hit.active { fill: color-mix(in srgb, var(--on-surface) 14%, transparent); }
+.s2v-plot:focus-visible { outline: 2px solid var(--primary, currentColor); outline-offset: 2px; border-radius: 4px; }
+.s2v-tip { min-height: 1.3em; margin: 2px 0 0; }
+.s2v-tip:empty { min-height: 0; }
+.s2v-ax { position: absolute; top: 2px; font-size: 10.5px; font-variant-numeric: tabular-nums; pointer-events: none; }
+.s2v-ax-rain { left: 0; color: var(--on-surface-variant); }
+.s2v-ax-gust { right: 0; color: #F97316; }

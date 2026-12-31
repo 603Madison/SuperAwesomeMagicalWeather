@@ -10,11 +10,13 @@ const val OWM_BASE = "https://api.openweathermap.org"
  * own icon ids so the SPA draws the same glyphs everywhere.
  */
 object Owm {
-    suspend fun current(upstream: Upstream, lat: Double, lon: Double, apiKey: String): Observed {
-        val url = "$OWM_BASE/data/2.5/weather?latitude=${"%.4f".format(java.util.Locale.ROOT, lat)}" +
-            "&longitude=${"%.4f".format(java.util.Locale.ROOT, lon)}&units=metric&appid=${apiKey.replace(Regex("[^A-Za-z0-9-]"), "")}"
-        return parseCurrent(upstream.getJson(url))
-    }
+    suspend fun current(upstream: Upstream, lat: Double, lon: Double, apiKey: String): Observed =
+        parseCurrent(upstream.getJson(currentUrl(lat, lon, apiKey)))
+
+    /** OWM's current-weather call takes `lat`/`lon` (as core's OwmClient sends them), metric units. */
+    internal fun currentUrl(lat: Double, lon: Double, apiKey: String): String =
+        "$OWM_BASE/data/2.5/weather?lat=${"%.4f".format(java.util.Locale.ROOT, lat)}" +
+            "&lon=${"%.4f".format(java.util.Locale.ROOT, lon)}&units=metric&appid=${apiKey.replace(Regex("[^A-Za-z0-9-]"), "")}"
 
     fun parseCurrent(element: JsonElement): Observed {
         val o = element.asObj() ?: throw ApiError.upstream("OpenWeatherMap sent an unexpected answer.")

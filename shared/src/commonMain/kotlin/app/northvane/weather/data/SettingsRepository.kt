@@ -93,6 +93,12 @@ data class AppSettings(
     val auroraEnabled: Boolean = true,
     /** Storm totals card on the Today screen. */
     val stormEnabled: Boolean = true,
+    /** School/store closure rows: the storm card's chips and each day's details. */
+    val closuresEnabled: Boolean = true,
+    /** The drive-ability ladder: the storm card's road chip and each day's morning drive. */
+    val driveEnabled: Boolean = true,
+    /** Flood risk: the storm card's flood chip and each day's flood panel. */
+    val floodEnabled: Boolean = true,
     /** Wildfire smoke card (NOAA HRRR, about 2 MB per update). */
     val smokeEnabled: Boolean = true,
     /** Rivers & tides card on the Outlook tab, which also feeds the paddling score. */
@@ -101,8 +107,13 @@ data class AppSettings(
     val tidesEnabled: Boolean = true,
     /** During a warning, watch or advisory: when it starts, its worst hours and when it ends, on Alerts and Today. */
     val stormTimelineEnabled: Boolean = true,
-    /** "Did it rain?" card: rain chances against the rain that fell here. */
-    val rainCheckEnabled: Boolean = true,
+    /**
+     * "Did it rain?" card: rain chances against the rain that fell here. Off by default from
+     * 2026-12-27 (owner: "the did-it-rain card is dumb ... at least have it off by default");
+     * Today-card settings still switch it on, and anyone who turned it off explicitly is
+     * unchanged. The web dropped the card outright.
+     */
+    val rainCheckEnabled: Boolean = false,
     /** A morning briefing notification at [briefingMinutes] after midnight. */
     val briefingEnabled: Boolean = false,
     val briefingMinutes: Int = 7 * 60,
@@ -201,6 +212,9 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         val morningIce = booleanPreferencesKey("morning_ice")
         val aurora = booleanPreferencesKey("aurora")
         val storm = booleanPreferencesKey("storm_enabled")
+        val closures = booleanPreferencesKey("closures_enabled")
+        val drive = booleanPreferencesKey("drive_enabled")
+        val flood = booleanPreferencesKey("flood_enabled")
         val smoke = booleanPreferencesKey("smoke_enabled")
         val tides = booleanPreferencesKey("tides_enabled")
         val stormTimeline = booleanPreferencesKey("storm_timeline_enabled")
@@ -298,6 +312,9 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
                 morningIceEnabled = p[Keys.morningIce] ?: d.morningIceEnabled,
                 auroraEnabled = p[Keys.aurora] ?: d.auroraEnabled,
                 stormEnabled = p[Keys.storm] ?: d.stormEnabled,
+                closuresEnabled = p[Keys.closures] ?: d.closuresEnabled,
+                driveEnabled = p[Keys.drive] ?: d.driveEnabled,
+                floodEnabled = p[Keys.flood] ?: d.floodEnabled,
                 smokeEnabled = p[Keys.smoke] ?: d.smokeEnabled,
                 tidesEnabled = p[Keys.tides] ?: d.tidesEnabled,
                 stormTimelineEnabled = p[Keys.stormTimeline] ?: d.stormTimelineEnabled,
@@ -394,6 +411,9 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
     suspend fun setMorningIce(enabled: Boolean) = store.edit { it[Keys.morningIce] = enabled }
     suspend fun setAurora(enabled: Boolean) = store.edit { it[Keys.aurora] = enabled }
     suspend fun setStorm(enabled: Boolean) = store.edit { it[Keys.storm] = enabled }
+    suspend fun setClosures(enabled: Boolean) = store.edit { it[Keys.closures] = enabled }
+    suspend fun setDrive(enabled: Boolean) = store.edit { it[Keys.drive] = enabled }
+    suspend fun setFlood(enabled: Boolean) = store.edit { it[Keys.flood] = enabled }
     suspend fun setSmoke(enabled: Boolean) = store.edit { it[Keys.smoke] = enabled }
     suspend fun setTides(enabled: Boolean) = store.edit { it[Keys.tides] = enabled }
     suspend fun setStormTimeline(enabled: Boolean) = store.edit { it[Keys.stormTimeline] = enabled }

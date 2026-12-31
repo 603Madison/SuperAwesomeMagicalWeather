@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 import { schoolRisk, storesRisk } from "../src/lib/closures.ts";
-import { DRIVE_LABELS, DRIVE_ORDER, driveReport } from "../src/lib/drive.ts";
+import { DRIVE_LABELS, DRIVE_ORDER, driveForDay, driveReport } from "../src/lib/drive.ts";
 import { estimateFloodRisk } from "../src/lib/flood.ts";
 import { estimateOutage } from "../src/lib/hazards.ts";
 import { Formatter } from "../src/lib/units.ts";
@@ -37,10 +37,10 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const vectors = JSON.parse(readFileSync(path.join(here, "..", "..", "docs", "models", "storm-v2-vectors.json"), "utf8"));
 
 test("vectors file is the modelVersion the ports claim", () => {
-  assert.equal(vectors.modelVersion, "5");
-  assert.equal(vectors.closures.length, 10, "scenario set changed: regenerate and re-check the port");
-  assert.equal(vectors.flood.length, 9, "flood scenario set changed: regenerate and re-check the port");
-  assert.equal(vectors.outage.length, 7, "outage scenario set changed: regenerate and re-check the port");
+  assert.equal(vectors.modelVersion, "9");
+  assert.equal(vectors.closures.length, 14, "scenario set changed: regenerate and re-check the port");
+  assert.equal(vectors.flood.length, 12, "flood scenario set changed: regenerate and re-check the port");
+  assert.equal(vectors.outage.length, 11, "outage scenario set changed: regenerate and re-check the port");
 });
 
 /** Mirror of StormV2VectorsTest.Hour.toModel, in contract units (cm in, cm read). */
@@ -64,7 +64,7 @@ for (const scenario of vectors.closures) {
     const hours = input.hours.map(toInputHour);
     const morning = input.blackIce == null ? null : { blackIce: input.blackIce.toLowerCase() };
     const adjacent = (input.adjacentSnowCm ?? []).map((cm) => ({ snowCm: cm, iceMm: null }));
-    const outage = input.outage == null ? null : { level: input.outage };
+    const outage = input.outage == null ? null : { level: input.outage, factors: (input.outageKinds ?? []).map((k) => ({ kind: k.toLowerCase() })) };
 
     const school = schoolRisk(day, hours, morning, ZONE);
     assert.equal(school.score, expect.school.score, "school score");
@@ -82,6 +82,17 @@ for (const scenario of vectors.closures) {
       report.windows.map((w) => ({ name: w.name, level: DRIVE_ORDER.indexOf(w.level) })),
       expect.drive.windows,
       "drive windows (name + level, in the Kotlin's morning→evening→tonight order)",
+    );
+
+    // What the apps draw for the day (DriveAbility.forDay): the day's own hours, the ledger
+    // seeded from 18:00 the evening before. An empty expect means the Kotlin returned null.
+    assert.ok(expect.driveDay, "every closure case carries driveDay");
+    const day2 = driveForDay(day.date, hours, ZONE);
+    assert.deepEqual((day2?.hours ?? []).map((h) => DRIVE_ORDER.indexOf(h.level)), expect.driveDay.levels, "driveDay levels per hour");
+    assert.deepEqual(
+      (day2?.windows ?? []).map((w) => ({ name: w.name, level: DRIVE_ORDER.indexOf(w.level) })),
+      expect.driveDay.windows,
+      "driveDay windows",
     );
   });
 }
@@ -178,18 +189,16 @@ const KOTLIN_STORES_BAND = {
   LIKELY: "Reduced hours likely, some closed",
   SHUT: "Many closed",
 };
+// closureFactor reads the whole factor (2026-12-28): BLACK_ICE and COMMUTE_TEMP vary with it.
 const KOTLIN_CLOSURE_FACTOR = {
   SNOW_BY_COMMUTE: "snow on the roads by the morning commute",
   SNOW_IN_COMMUTE: "snow falling during the commute",
-  BLACK_ICE: "black ice likely on untreated roads",
   ICE: "ice glazing the roads",
-  COMMUTE_TEMP: "commute temperature softening the event",
   OVERNIGHT_PEAK: "storm peaking while the plow queue builds",
   EARLY_END: "storm finishing before dawn gives roads a head start",
-  WIND: "wind slowing or cutting bus runs",
   STORES_SNOW: "deep snow blocking lots and deliveries",
   BACK_TO_BACK: "back-to-back storm days: lots never fully cleared",
-  OUTAGE: "a likely power outage keeps staff and registers home",
+  OUTAGE: "a likely ice-or-snow outage keeps staff and registers home",
 };
 const KOTLIN_DRIVE_WINDOW = { MORNING: "Morning drive", EVENING: "Evening drive", TONIGHT: "Tonight" };
 const KOTLIN_DRIVE_VERDICT = {
@@ -231,7 +240,7 @@ const KOTLIN_VERDICT_AROUND = {
 };
 // StormV2Text.kt flood strings (the third risk chip, added beside the #26 cockpit work).
 const KOTLIN_FLOOD_LEVEL = {
-  LOW: "",
+  LOW: "Flooding unlikely",
   ELEVATED: "Flooding possible",
   HIGH: "Flooding likely where water collects",
   VERY_HIGH: "Flooding expected: stay clear of low water",
@@ -248,7 +257,12 @@ const KOTLIN_FLOOD_REASON = {
 test("StormV2Text bands, factors, titles, windows, verdicts, reasons — verbatim", () => {
   for (const band of Object.keys(KOTLIN_SCHOOL_BAND)) assert.equal(schoolBand(band), KOTLIN_SCHOOL_BAND[band], `schoolBand ${band}`);
   for (const band of Object.keys(KOTLIN_STORES_BAND)) assert.equal(storesBand(band), KOTLIN_STORES_BAND[band], `storesBand ${band}`);
-  for (const kind of Object.keys(KOTLIN_CLOSURE_FACTOR)) assert.equal(closureFactor(kind), KOTLIN_CLOSURE_FACTOR[kind], `closureFactor ${kind}`);
+  for (const kind of Object.keys(KOTLIN_CLOSURE_FACTOR)) assert.equal(closureFactor({ kind, value: null }), KOTLIN_CLOSURE_FACTOR[kind], `closureFactor ${kind}`);
+  assert.equal(closureFactor({ kind: "BLACK_ICE", value: null, likelihood: "likely" }), "black ice likely on untreated roads");
+  assert.equal(closureFactor({ kind: "BLACK_ICE", value: null, likelihood: "possible" }), "black ice possible on untreated roads");
+  assert.equal(closureFactor({ kind: "COMMUTE_TEMP", value: -20 }), "bitter cold keeping roads bad and buses grounded");
+  assert.equal(closureFactor({ kind: "COMMUTE_TEMP", value: -18 }), "bitter cold keeping roads bad and buses grounded");
+  assert.equal(closureFactor({ kind: "COMMUTE_TEMP", value: 1.5 }), "a thawing commute softening the event");
   for (const name of Object.keys(KOTLIN_DRIVE_WINDOW)) assert.equal(driveWindow(name), KOTLIN_DRIVE_WINDOW[name], `driveWindow ${name}`);
   for (const level of Object.keys(KOTLIN_DRIVE_VERDICT)) assert.equal(driveVerdict(level), KOTLIN_DRIVE_VERDICT[level], `driveVerdict ${level}`);
   for (const kind of Object.keys(KOTLIN_DRIVE_REASON)) assert.equal(driveReason(kind), KOTLIN_DRIVE_REASON[kind], `driveReason ${kind}`);
@@ -285,10 +299,11 @@ test("StormV2Text.describe* sentences — verbatim, values formatted per unit sy
   assert.equal(describeFlood({ kind: "RIVER_RISING", value: 0.9 }, us), "the river rose 3.0 ft in six hours");
   assert.equal(describeFlood({ kind: "ALERT", value: 85, detail: "Flood Warning" }, us), "Flood Warning");
   assert.equal(describeClosure({ kind: "SNOW_BY_COMMUTE", value: 15 }, us), "5.9 in on the roads by the morning commute");
-  assert.equal(describeClosure({ kind: "BLACK_ICE" }, us), "black ice likely on untreated roads");
+  assert.equal(describeClosure({ kind: "BLACK_ICE", likelihood: "likely" }, us), "black ice likely on untreated roads");
+  assert.equal(describeClosure({ kind: "BLACK_ICE", likelihood: "possible" }, us), "black ice possible on untreated roads");
   assert.equal(describeClosure({ kind: "COMMUTE_TEMP", value: -20 }, us), "bitter cold on the commute (-4 °F)");
   assert.equal(describeClosure({ kind: "COMMUTE_TEMP", value: 2 }, us), "a thawing commute (36 °F)");
-  assert.equal(describeClosure({ kind: "OUTAGE" }, us), "a likely power outage keeps staff and registers home");
+  assert.equal(describeClosure({ kind: "OUTAGE" }, us), "a likely ice-or-snow outage keeps staff and registers home");
   assert.equal(describeDrive({ kind: "SNOW_COVERED", value: 8 }, us), "3.1 in of snow on the roads");
   assert.equal(describeDrive({ kind: "HEAVY_RATE", value: 6 }, us), "snow at 2.4 in an hour, faster than plows");
   assert.equal(describeDrive({ kind: "BLOWING_SNOW", value: 65 }, us), "wind blowing snow, gusts 40 mph");

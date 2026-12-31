@@ -115,6 +115,8 @@ class WeatherRepository(
     private val aurora: AuroraClient? = null,
     private val smoke: app.northvane.core.radar.HrrrSmoke? = null,
     private val water: app.northvane.core.water.WaterClient? = null,
+    /** Where alerts come from when weather.gov's alert service isn't answering. */
+    private val backupAlerts: app.northvane.core.alerts.BackupAlerts? = null,
 ) {
     /** Nearest Environment Canada city page per place; these never move. */
     private val ecccSites = app.northvane.core.util.SyncMap<String, String>()
@@ -128,10 +130,24 @@ class WeatherRepository(
             nws.alerts(p)
         } catch (e: app.northvane.core.net.HttpStatusException) {
             // weather.gov answers 400 for points outside its area.
-            if (e.code !in 400..499 || eccc == null || !EcccClient.mayBeInCanada(p)) throw e
-            val site = ecccSites[p.nwsKey()] ?: eccc.nearestSite(p).also { ecccSites[p.nwsKey()] = it }
-            eccc.forecast(site, clock()).alerts
+            if (e.code in 400..499) {
+                if (eccc == null || !EcccClient.mayBeInCanada(p)) throw e
+                val site = ecccSites[p.nwsKey()] ?: eccc.nearestSite(p).also { ecccSites[p.nwsKey()] = it }
+                return eccc.forecast(site, clock()).alerts
+            }
+            backup(p, e)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // weather.gov down or unreachable (it often is in big storms): its alerts from the backup.
+            backup(p, e)
         }
+    }
+
+    /** The backup's alerts for [p], or [cause] again if there's no backup or it fails too. */
+    private suspend fun backup(p: GeoPoint, cause: Exception): List<WeatherAlert> {
+        val source = backupAlerts ?: throw cause
+        return attempt { source.alerts(p, clock()) }.getOrElse { throw cause }
     }
 
     suspend fun fetch(location: SavedLocation, config: SourceConfig, plan: FetchPlan = FetchPlan.FULL): WeatherSnapshot = coroutineScope {
@@ -157,7 +173,9 @@ class WeatherRepository(
         val weewxJob = weewxStation?.let { station ->
             async { attempt { weewx.fetch(station, config.weewxSecret, zone ?: ZoneId.systemDefault(), now) } }
         }
-        val alertsJob = meta?.takeIf { wants(Section.ALERTS) }?.let { async { attempt { nws.alerts(point) } } }
+        // Alerts are wanted wherever NWS covers the place, even when its point lookup failed this time
+        // (weather.gov down): the backup can still answer. Never mistaken for "no alerts" if both fail.
+        val alertsJob = if (wants(Section.ALERTS) && !outsideNws && (meta != null || nwsMeta.isFailure)) async { attempt { alerts(point) } } else null
         val dailyJob = meta?.takeIf { wants(Section.DAILY_FORECAST) }?.let { m -> async { attempt { nws.daily(m.point) } } }
         val hourlyJob = meta?.takeIf { wants(Section.HOURLY_FORECAST) }?.let { m -> async { attempt { nws.hourly(m.point) } } }
         val gridJob = meta?.takeIf { wants(Section.FORECAST_DETAILS) }?.let { m -> async { attempt { nws.gridData(m.point) } } }
@@ -316,6 +334,8 @@ class WeatherRepository(
             daily = daily.filter { !it.date.isBefore(now.atZone(resolvedZone).toLocalDate().minusDays(1)) },
             alerts = alerts,
             alertsAvailable = meta != null || !outsideNws || ecccForecast != null,
+            alertsCheckFailed = alertsResult?.isFailure == true && ecccAlerts == null,
+            alertsViaBackup = alertsResult?.getOrNull()?.any { it.viaBackup } == true,
             forecastSource = forecastSource,
             radarStation = meta?.point?.radarStation,
             issues = issues.distinct(),

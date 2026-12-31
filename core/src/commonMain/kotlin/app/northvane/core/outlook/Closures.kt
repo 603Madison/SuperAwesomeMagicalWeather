@@ -17,9 +17,14 @@ import kotlin.math.roundToInt
  * actually fail.
  *
  * Scores are 0–100 against the morning commute (6:30–8:30 local), from the overnight snowfall,
- * ice, and how cold and windy the commute itself is. The web port (web/src/lib/closures.ts)
+ * ice, and how cold the commute is. Wind is not an input: buses run in wind, not under it
+ * (owner, 2026-12-28). The web port (web/src/lib/closures.ts)
  * must match this file case for case: golden vectors in docs/models/storm-v2-vectors.json are
- * asserted by BOTH suites (ClosuresTest here, web/test/storm-v2.test.mjs there).
+ * asserted by BOTH suites (StormV2VectorsTest here, web/test/storm-v2.test.mjs there);
+ * ClosuresTest covers the scenarios behind the rules.
+ *
+ * Every fact is read inside ONE morning's window — 18:00 the evening before through the end of
+ * the commute (8:30) — so another day's snow, even in the same hour list, never moves it.
  */
 
 /** Which doors we are predicting. */
@@ -28,8 +33,11 @@ enum class ClosureTier { SCHOOL, STORES }
 /** Result bands; the same ladder reads differently per tier (the UI labels it). */
 enum class ClosureBand { NONE, POSSIBLE, LIKELY, SHUT }
 
-/** One input that moved a closure score; [value] is metric (cm, mm, °C, km/h). */
-data class ClosureFactor(val kind: Kind, val value: Double? = null) {
+/**
+ * One input that moved a closure score; [value] is metric (cm, mm, °C, km/h). [likelihood] is
+ * set on BLACK_ICE only, so the why-line can say "likely" or "possible" truthfully.
+ */
+data class ClosureFactor(val kind: Kind, val value: Double? = null, val likelihood: Likelihood? = null) {
     enum class Kind {
         SNOW_BY_COMMUTE,
         SNOW_IN_COMMUTE,
@@ -38,7 +46,6 @@ data class ClosureFactor(val kind: Kind, val value: Double? = null) {
         COMMUTE_TEMP,
         OVERNIGHT_PEAK,
         EARLY_END,
-        WIND,
         STORES_SNOW,
         BACK_TO_BACK,
         OUTAGE,
@@ -81,11 +88,11 @@ object Closures {
             // ice no longer nudges the card above its show-nothing floor.
             Likelihood.LIKELY -> {
                 score = maxOf(score, 45.0)
-                factors += ClosureFactor(ClosureFactor.Kind.BLACK_ICE)
+                factors += ClosureFactor(ClosureFactor.Kind.BLACK_ICE, likelihood = Likelihood.LIKELY)
             }
             Likelihood.POSSIBLE -> {
                 score += 12.0
-                factors += ClosureFactor(ClosureFactor.Kind.BLACK_ICE)
+                factors += ClosureFactor(ClosureFactor.Kind.BLACK_ICE, likelihood = Likelihood.POSSIBLE)
             }
             null -> Unit
         }
@@ -111,11 +118,8 @@ object Closures {
             score *= 0.7 // done before dawn: roads drain or get treated first
             factors += ClosureFactor(ClosureFactor.Kind.EARLY_END)
         }
-        val wind = facts.commuteWindKph
-        if (wind != null && wind >= 40) {
-            score += 10.0
-            factors += ClosureFactor(ClosureFactor.Kind.WIND, wind)
-        }
+        // 2026-12-28 (owner: "gusts should not cause delays and closings, that is inaccurate"):
+        // wind left the closure model entirely — schools close for snow and ice, not drafts.
         // Low confidence in the precipitation itself softens the call, like the app's ranges.
         val chance = day.precipitationChance
         if (chance != null && chance < 60) score *= 0.5 + chance / 120.0
@@ -140,7 +144,7 @@ object Closures {
             factors += ClosureFactor(ClosureFactor.Kind.ICE, facts.iceMm)
         } else if (morning?.blackIce != null && depth >= 5) {
             score += 15.0
-            factors += ClosureFactor(ClosureFactor.Kind.BLACK_ICE)
+            factors += ClosureFactor(ClosureFactor.Kind.BLACK_ICE, likelihood = morning.blackIce)
         }
         // Back-to-back storm days: lots and doorways never get fully cleared between them.
         val neighborHeavy = adjacent.any { (it.snowMm ?: 0.0) >= 50.0 || (it.iceMm ?: 0.0) >= 2.0 }
@@ -148,7 +152,14 @@ object Closures {
             score *= 1.1
             factors += ClosureFactor(ClosureFactor.Kind.BACK_TO_BACK)
         }
-        if (outage != null && outage.level >= OutageLevel.HIGH) {
+        if (outage != null && outage.level >= OutageLevel.HIGH &&
+            // 2026-12-28 (owner): gust-driven outages must not close stores either — the back
+            // door the school fix would otherwise leave open. The outage term stands only when
+            // the outage's own model says the cause is weight on the lines: ice or snow.
+            outage.factors.any { it.kind == app.northvane.core.model.OutageFactor.Kind.ICE ||
+                it.kind == app.northvane.core.model.OutageFactor.Kind.WET_SNOW ||
+                it.kind == app.northvane.core.model.OutageFactor.Kind.SNOW }
+        ) {
             score += 15.0 // staff can't get in; registers need power
             factors += ClosureFactor(ClosureFactor.Kind.OUTAGE)
         }
@@ -183,7 +194,6 @@ object Closures {
         val snowInCommuteCm: Double,
         val iceMm: Double,
         val commuteTempC: Double?,
-        val commuteWindKph: Double?,
         val peakInOvernightWindow: Boolean,
         val overByDawn: Boolean,
     ) {
@@ -203,12 +213,16 @@ object Closures {
                 var inWindow = 0.0
                 var ice = 0.0
                 var coldest: Double? = null
-                var wind: Double? = null
                 var peakAt: Instant? = null
                 var peakCm = 0.0
-                var lastSnowy: Instant? = null
+                var lastFalling: Instant? = null
                 for (h in hours) {
                     val t = h.time
+                    // 2026-12-28 review: the peak and the last snowy hour were read over every
+                    // hour given, so a separate snow three days later cancelled this morning's
+                    // EARLY_END (26 → 37) and OVERNIGHT_PEAK only fired for the week's heaviest
+                    // hour. Only this morning's window counts now.
+                    val inMorning = !t.isBefore(pileStart) && !t.isAfter(windowEnd)
                     // snowMm is depth in millimetres across the model (MorningIceEstimator
                     // turns it to liquid by /10); closure talk is depth, so mm → cm.
                     val snowCm = (h.snowMm ?: 0.0) / 10.0
@@ -216,20 +230,20 @@ object Closures {
                     if (!t.isBefore(windowStart) && t.isBefore(windowEnd)) {
                         inWindow += snowCm
                         h.temperatureC?.let { coldest = if (coldest == null || it < coldest!!) it else coldest }
-                        h.windSpeedKph?.let { wind = if (wind == null || it > wind!!) it else wind }
                     }
-                    if (!t.isBefore(pileStart) && !t.isAfter(windowEnd)) ice += h.iceMm ?: 0.0
-                    if (snowCm > 0) {
-                        if (snowCm > peakCm) {
-                            peakCm = snowCm
-                            peakAt = t
-                        }
-                        lastSnowy = t
+                    if (inMorning) ice += h.iceMm ?: 0.0
+                    if (inMorning && snowCm > 0 && snowCm > peakCm) {
+                        peakCm = snowCm
+                        peakAt = t
                     }
+                    if (inMorning && (snowCm > 0 || (h.iceMm ?: 0.0) > 0)) lastFalling = t
                 }
                 val overnightPeak = peakAt != null && !peakAt.isBefore(peakFrom) && peakAt.isBefore(peakTo)
-                val overByDawn = lastSnowy == null || lastSnowy.isBefore(dawn)
-                return CommuteFacts(by, inWindow, ice, coldest, wind, overnightPeak, overByDawn)
+                // 2026-12-28: a morning with no snow or ice at all used to count as "over by
+                // dawn", so a dry black-ice morning got EARLY_END ("storm finishing before
+                // dawn", ×0.7). Only a storm that actually fell this morning can finish early.
+                val overByDawn = lastFalling != null && lastFalling.isBefore(dawn)
+                return CommuteFacts(by, inWindow, ice, coldest, overnightPeak, overByDawn)
             }
         }
     }

@@ -24,7 +24,7 @@ class SubscriptionsTest {
     private fun b64url(size: Int) = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(size) { (it % 251).toByte() })
     private val p256 = b64url(65)
     private val auth16 = b64url(16)
-    private val endpoint = "https://push.example.com/v1/key"
+    private val endpoint = "https://fcm.googleapis.com/fcm/send/v1key"
 
     private fun subscribeBody(
         ep: String = endpoint,
@@ -153,7 +153,7 @@ class SubscriptionsTest {
                 assertEquals("expected 400 for $label", HttpStatusCode.BadRequest, response.status)
                 assertEquals("bad_request", LenientJson.parseToJsonElement(response.bodyAsText()).asObj()?.str("error"))
             }
-            reject(subscribeBody(ep = "http://push.example.com/x"), "a plain http endpoint")
+            reject(subscribeBody(ep = "http://fcm.googleapis.com/fcm/send/x"), "a plain http endpoint")
             reject(subscribeBody(ep = "ftp://push.example.com/x"), "a non-http scheme")
             reject(subscribeBody(ep = "https://"), "an https URL without a host")
             reject(subscribeBody(ep = "push.example.com/x"), "a relative endpoint")

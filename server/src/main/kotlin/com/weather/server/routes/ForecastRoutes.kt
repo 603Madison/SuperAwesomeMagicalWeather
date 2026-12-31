@@ -79,7 +79,14 @@ data class DailyEntry(
 )
 
 @Serializable
-data class ForecastBody(val timeZone: String, val hourly: List<HourlyEntry>, val daily: List<DailyEntry>)
+data class ForecastBody(
+    val timeZone: String,
+    val hourly: List<HourlyEntry>,
+    val daily: List<DailyEntry>,
+    /** Only when requested with ?past=N (the storm-recap mode): the last N hours before now,
+     * oldest first, Open-Meteo analysis — model estimates, not a station log. */
+    val past: List<com.weather.server.PastHour>? = null,
+)
 
 /**
  * GET /api/forecast — hourly and daily in one call, both driven from the same NWS grid point,
@@ -90,16 +97,21 @@ fun Route.forecastRoutes(services: Services) {
     get("/api/forecast") {
         val lat = Params.lat(call.request.queryParameters["lat"])
         val lon = Params.lon(call.request.queryParameters["lon"])
+        // ?past=N (1..48): append the recap series. Separate cache key so the plain forecast
+        // (the hot one) never waits on the extra upstream hop.
+        val past = (call.request.queryParameters["past"]?.toIntOrNull() ?: 0).coerceIn(0, 48)
         val key = Params.key(lat, lon)
         call.respond(
-            services.cache.getOrLoad("forecast:$key", CacheTtl.FORECAST_MS) { buildForecast(services, lat, lon) },
+            services.cache.getOrLoad(if (past > 0) "forecast:$key:past" else "forecast:$key", CacheTtl.FORECAST_MS) {
+                buildForecast(services, lat, lon, pastHours = if (past > 0) past else 0)
+            },
         )
     }
 }
 
 private val HOUR = Duration.ofHours(1)
 
-internal suspend fun buildForecast(services: Services, lat: Double, lon: Double): ForecastBody {
+internal suspend fun buildForecast(services: Services, lat: Double, lon: Double, pastHours: Int = 0): ForecastBody {
     val place = resolvePlace(services, lat, lon)
     val point = place.point ?: throw ApiError.noCoverage("This place is outside the National Weather Service's grid.")
     val zone = NwsApi.zoneOf(point)
@@ -113,10 +125,14 @@ internal suspend fun buildForecast(services: Services, lat: Double, lon: Double)
         throw ApiError.upstream("The forecast service sent no periods for this place.")
     }
 
+    // The recap series is garnish like the grid: an Open-Meteo hiccup leaves it null, never 502s.
+    val past = if (pastHours > 0) runCatching { OpenMeteo.pastHours(services.upstream, lat, lon, zone, pastHours) }.getOrNull() else null
+
     return ForecastBody(
         timeZone = zone.id,
         hourly = hourly.map { it.toHourlyEntry(grid) },
         daily = merged.map { it.toDailyEntry(hourly, grid, zone, sun) },
+        past = past,
     )
 }
 
@@ -168,9 +184,9 @@ internal fun MergedDay.toDailyEntry(hourly: List<Period>, grid: NwsGridData?, zo
         highC = round(day?.temperatureC, 1),
         lowC = round(night?.temperatureC, 1),
         pop = listOfNotNull(day?.precipitationChance, night?.precipitationChance).maxOrNull(),
-        precipMm = pick(gridPrecip, text.rainIn?.let { Units.inchesToMm(it) })?.let { round(it, 2) },
-        snowCm = pick(gridSnow, text.snowIn?.let { Units.inchesToMm(it) })?.let { round(it / 10.0, 1) },
-        iceMm = pick(gridIce, text.iceIn?.let { Units.inchesToMm(it) })?.let { round(it, 2) },
+        precipMm = pick(gridPrecip, text.rain?.map(Units::inchesToMm))?.let { round(it, 2) },
+        snowCm = pick(gridSnow, text.snow?.map(Units::inchesToMm))?.let { round(it / 10.0, 1) },
+        iceMm = pick(gridIce, text.ice?.map(Units::inchesToMm))?.let { round(it, 2) },
         maxGustKph = round(grid?.windGust?.max(from, to) ?: text.gustMph?.let { Units.mphToKph(it) }, 1),
         // Contract: sustained max, hourly periods when they cover the day, else the day/night winds.
         windMaxKph = round(
@@ -189,14 +205,17 @@ internal fun MergedDay.toDailyEntry(hourly: List<Period>, grid: NwsGridData?, zo
 }
 
 /**
- * Grid numbers win when present. A null grid series (no data) defers to the prose, and an
- * explicit zero defers to the prose when the prose states an amount (the Barrington case:
- * a grid all-zero qPF against "1 and 2 inches possible"); a zero with no prose stays zero,
- * which is itself the answer ("no ice accumulation").
+ * Grid numbers win when present. A null grid series (no data) defers to the prose's best
+ * estimate, and an explicit zero defers to the prose only when the prose promises more than
+ * nothing (the Barrington case: a grid all-zero qPF against "between 1 and 2 inches", floor
+ * 1 in). A zero agrees with "less than a tenth of an inch" (floor 0) and stays zero, as does a
+ * zero with no prose, which is itself the answer ("no ice accumulation"). Core's
+ * GridData.enrichFromText fill() applies the same rule.
  */
-internal fun pick(gridValue: Double?, textValue: Double?): Double? = when {
-    gridValue == null -> textValue
-    gridValue == 0.0 && textValue != null && textValue > 0.0 -> textValue
+internal fun pick(gridValue: Double?, text: TextAmounts.Stated?): Double? = when {
+    text == null -> gridValue
+    gridValue == null -> text.best
+    gridValue == 0.0 && text.floor > 0.0 -> text.best
     else -> gridValue
 }
 
@@ -219,6 +238,6 @@ private fun Period.toPart(grid: NwsGridData?): DayPart {
         windGustKph = (gust ?: text.gustMph?.let { Units.mphToKph(it) })
             ?.let { round(it.coerceAtLeast(windKph ?: 0.0), 1) },
         windDirection = toInt(NwsApi.windDirectionDegrees(windDirection)),
-        precipMm = pick(gridPrecip, text.rainIn?.let { Units.inchesToMm(it) })?.let { round(it, 2) },
+        precipMm = pick(gridPrecip, text.rain?.map(Units::inchesToMm))?.let { round(it, 2) },
     )
 }

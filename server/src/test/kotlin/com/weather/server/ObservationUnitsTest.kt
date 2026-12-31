@@ -46,6 +46,19 @@ class ObservationUnitsTest {
     }
 
     @Test
+    fun literalUnknownDescriptionIsFiltered() {
+        // The owner's Pease AFB case: NWS's textDescription is the word "Unknown" for sparse
+        // aviation obs; /api/current must emit null so the web hero falls back to the icon-derived
+        // condition instead of printing "Unknown" under the temperature.
+        val obs = NwsApi.parseObservation(
+            LenientJson.parseToJsonElement(json.replace("\"Mostly Cloudy\"", "\"Unknown\"")),
+            "KAhE",
+        )
+        assertNull(obs.text)
+        assertEquals(Condition.MOSTLY_CLOUDY, obs.condition) // the bkn icon still speaks
+    }
+
+    @Test
     fun bareFahrenheitUnitCodeAlsoConverts() {
         // Some feeds use "unit:°F" rather than "wmoUnit:degF" (docs/server-api.md).
         val obs = NwsApi.parseObservation(

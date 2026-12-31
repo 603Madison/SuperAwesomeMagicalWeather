@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { BrowserRouter, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { CalendarDays, Home, Radar as RadarIcon, TriangleAlert } from "lucide-react";
 import { activePlace, useIsDark, useSettings, useWeather } from "./lib/state";
@@ -10,11 +10,13 @@ import { Rail } from "./components/Rail";
 import { TopBar } from "./components/TopBar";
 import { PlacePalette } from "./components/PlacePalette";
 import { Today } from "./pages/Today";
-import { Radar } from "./pages/Radar";
 import { Outlook } from "./pages/Outlook";
 import { Alerts } from "./pages/Alerts";
 import { Places } from "./pages/Places";
 import { Settings } from "./pages/Settings";
+
+// Leaflet and the radar layers only load when the Radar tab opens (their own chunk).
+const Radar = lazy(() => import("./pages/Radar").then((m) => ({ default: m.Radar })));
 
 /** The four tabs; 1–4 are the app-wide keyboard shortcuts (also listed in Settings). */
 const TABS = [
@@ -149,7 +151,9 @@ function Root() {
 
   // Tab title: "68° Mostly Clear · Athens, GA".
   useEffect(() => {
-    const text = current?.text ?? (current?.condition ? current.condition.replace(/_/g, " ") : null);
+    // "unknown" never reads as a condition (the phone's fallback is an em dash) — keep the tab honest.
+    const raw = current?.text ?? (current?.condition && current.condition !== "unknown" ? current.condition.replace(/_/g, " ") : null);
+    const text = raw === "Unknown" || current?.condition === "unknown" ? null : raw;
     const name = home?.nickname ?? "";
     document.title = current?.temperatureC != null && text
       ? `${f.temperature(current.temperatureC)} ${text.charAt(0).toUpperCase() + text.slice(1)}${name ? ` · ${name}` : ""}`
@@ -191,7 +195,7 @@ function Root() {
           <Routes>
             <Route path="/" element={<TodayRedirect />} />
             <Route path="/today" element={<Today onSearch={() => setPalette(true)} />} />
-            <Route path="/radar" element={<Radar />} />
+            <Route path="/radar" element={<Suspense fallback={<p className="muted pad">Loading radar…</p>}><Radar /></Suspense>} />
             <Route path="/outlook" element={<Outlook />} />
             <Route path="/alerts" element={<Alerts />} />
             <Route path="/places" element={<Places />} />

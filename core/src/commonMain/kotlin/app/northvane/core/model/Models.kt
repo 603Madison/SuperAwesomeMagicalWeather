@@ -265,6 +265,14 @@ data class WeatherAlert(
      * alert covers whole counties or zones.
      */
     val area: List<List<GeoPoint>>? = null,
+    /**
+     * The event's VTEC identity, office.phenomenon.significance.number (e.g.
+     * "KGYX.HW.W.0003"): the same in weather.gov's feed and the backup's, so
+     * one event is never notified twice when the source changes.
+     */
+    val vtec: String? = null,
+    /** From the backup source (the Iowa Environmental Mesonet) because weather.gov wasn't answering. */
+    val viaBackup: Boolean = false,
 ) {
     val isUpdate: Boolean get() = messageType.equals("Update", ignoreCase = true)
 }
@@ -285,6 +293,13 @@ data class WeatherSnapshot(
     val alerts: List<WeatherAlert> = emptyList(),
     /** False when the location is outside NWS coverage, where no alert feed exists. */
     val alertsAvailable: Boolean = true,
+    /**
+     * Alerts couldn't be checked this time (weather.gov and the backup both
+     * failed): [alerts] are the last ones known, never a sign that there are none.
+     */
+    val alertsCheckFailed: Boolean = false,
+    /** [alerts] come from the backup source because weather.gov wasn't answering. */
+    val alertsViaBackup: Boolean = false,
     val forecastSource: DataSource? = null,
     val radarStation: String? = null,
     val issues: List<SourceIssue> = emptyList(),
@@ -308,7 +323,34 @@ data class WeatherSnapshot(
     val sectionTimes: Map<Section, @Serializable(InstantSerializer::class) Instant> = emptyMap(),
 ) {
     /** Age of a section's data, or null if it was never downloaded. */
+    companion object {
+        /** Alerts older than this aren't shown as current (the app refreshes them every 15–60 minutes). */
+        val ALERTS_TRUSTED_FOR: app.northvane.core.time.Duration = app.northvane.core.time.Duration.ofMinutes(75)
+    }
+
     fun ageOf(section: Section, now: Instant): app.northvane.core.time.Duration? = sectionTimes[section]?.let { app.northvane.core.time.Duration.between(it, now) }
+
+    /**
+     * Whether these alerts can't be trusted as current: the last check failed,
+     * or the last successful one is too old (refreshes failing outright, the
+     * app offline). Shown as "couldn't check", never as an all-clear.
+     */
+    fun alertsUnchecked(now: Instant): Boolean {
+        if (!alertsAvailable) return false
+        if (alertsCheckFailed) return true
+        val checked = sectionTimes[Section.ALERTS] ?: fetchedAt
+        return app.northvane.core.time.Duration.between(checked, now) > ALERTS_TRUSTED_FOR
+    }
+
+    /**
+     * When this refresh couldn't check alerts, the alerts [previous] knew
+     * about that haven't ended, so a failed check never empties the list.
+     */
+    fun keepingAlertsFrom(previous: WeatherSnapshot?, now: Instant): WeatherSnapshot {
+        if (!alertsCheckFailed || previous == null || previous.locationId != locationId) return this
+        val known = previous.alerts.filter { a -> (a.ends ?: a.expires)?.let { it > now } ?: true }
+        return copy(alerts = known, sectionTimes = previous.sectionTimes[Section.ALERTS]?.let { sectionTimes + (Section.ALERTS to it) } ?: sectionTimes)
+    }
 
     /** True while an NWS warning (not a watch, advisory or statement) is in effect. */
     fun hasActiveWarning(now: Instant): Boolean = alerts.any { a ->

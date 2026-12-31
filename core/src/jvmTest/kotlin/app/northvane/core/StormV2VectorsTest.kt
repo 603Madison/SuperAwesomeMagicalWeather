@@ -28,6 +28,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * The storm-v2 contract between platforms (issue #26). Scenarios are machine-frozen once into
@@ -38,6 +39,11 @@ import kotlin.test.assertEquals
  *   ./gradlew :core:jvmTest --tests "*StormV2*"      # verify
  */
 class StormV2VectorsTest {
+
+    private companion object {
+        /** Bump with every deliberate model change; web/test/storm-v2.test.mjs asserts it too. */
+        const val MODEL_VERSION = "9"
+    }
 
     private val zone = ZoneId.of("America/New_York")
 
@@ -61,6 +67,9 @@ class StormV2VectorsTest {
         val frost: Likelihood? = null,
         val adjacentSnowCm: List<Double> = emptyList(),
         val outage: OutageLevel? = null,
+        /** Kinds for the stubbed outage's factors (OutageFactor names) — the stores OUTAGE term
+         * only counts ice/snow causes (owner 2026-12-28: gusts must not close anything). */
+        val outageKinds: List<String> = emptyList(),
     )
 
     // Deliberate spread: quiet, plowable, school-shutting, glaze, melting, low confidence,
@@ -84,6 +93,8 @@ class StormV2VectorsTest {
             Hour("2026-12-09T06:30:00Z", -11.0, snowCm = 5.0, windKph = 45.0, gustKph = 65.0),
             Hour("2026-12-09T07:30:00Z", -11.5, snowCm = 5.0, windKph = 45.0, gustKph = 70.0),
         )),
+        // modelVersion 9: nothing falls this morning, so no EARLY_END (it read 31, "storm
+        // finishing before dawn"): bare black ice floors at 45.
         Scenario("black ice morning over a wet road", "2026-12-09", 70, listOf(
             Hour("2026-12-08T22:00:00Z", 1.5, rainMm = 1.2),
             Hour("2026-12-09T06:30:00Z", -1.5),
@@ -113,6 +124,41 @@ class StormV2VectorsTest {
             Hour("2026-12-09T10:00:00Z", -6.0, snowCm = 7.0), // 5 AM local
             Hour("2026-12-09T12:30:00Z", -6.0, snowCm = 2.0), // 7:30 AM commute
         ), outage = OutageLevel.HIGH),
+        // The 2026-12-28 gate, both sides: 12 cm already in the lots, an outage risk that is
+        // HIGH from wind alone (GUSTS) must not add the stores term...
+        Scenario("windy lots: gust outage does not close stores", "2026-12-09", 90, listOf(
+            Hour("2026-12-08T22:00:00Z", -5.0, snowCm = 6.0),
+            Hour("2026-12-09T00:00:00Z", -5.0, snowCm = 6.0),
+            Hour("2026-12-09T12:00:00Z", -4.0, windKph = 70.0, gustKph = 95.0),
+        ), outage = OutageLevel.HIGH, outageKinds = listOf("GUSTS")),
+        // ...while the identical day whose outage is caused by ICE weight does.
+        Scenario("icy lots: ice outage does close stores", "2026-12-09", 90, listOf(
+            Hour("2026-12-08T22:00:00Z", -5.0, snowCm = 6.0),
+            Hour("2026-12-09T00:00:00Z", -5.0, snowCm = 6.0),
+            Hour("2026-12-09T12:00:00Z", -4.0, windKph = 70.0, gustKph = 95.0),
+        ), outage = OutageLevel.HIGH, outageKinds = listOf("ICE")),
+        // modelVersion 8 (2026-12-28 review): 20 cm falling 6–11 PM, then a dry −8 °C night.
+        // Closures read SHUT; the day's drive strip ("driveDay", DriveAbility.forDay) must carry
+        // the evening's snow into the morning instead of starting its ledger at midnight.
+        Scenario("evening dump then a dry cold commute", "2026-12-09", 90, listOf(
+            Hour("2026-12-08T23:00:00Z", -8.0, snowCm = 4.0), // 6 PM the evening before
+            Hour("2026-12-09T00:00:00Z", -8.0, snowCm = 4.0),
+            Hour("2026-12-09T01:00:00Z", -8.0, snowCm = 4.0),
+            Hour("2026-12-09T02:00:00Z", -8.0, snowCm = 4.0),
+            Hour("2026-12-09T03:00:00Z", -8.0, snowCm = 4.0), // 10 PM
+            Hour("2026-12-09T06:00:00Z", -8.0), // 1 AM, dry
+            Hour("2026-12-09T12:00:00Z", -8.0), // 7 AM commute, dry
+            Hour("2026-12-09T13:00:00Z", -8.0),
+        )),
+        // ...and the morning's facts stay the morning's: "done by dawn with a light pack" plus a
+        // separate 24 cm three days later must score exactly like the pack alone (it read 37).
+        Scenario("unrelated snow three days later changes nothing", "2026-12-09", 75, listOf(
+            Hour("2026-12-08T23:00:00Z", -3.0, snowCm = 6.0),
+            Hour("2026-12-09T04:00:00Z", -3.0, snowCm = 0.5),
+            Hour("2026-12-12T12:00:00Z", -6.0, snowCm = 8.0),
+            Hour("2026-12-12T13:00:00Z", -6.0, snowCm = 8.0),
+            Hour("2026-12-12T14:00:00Z", -6.0, snowCm = 8.0),
+        )),
     )
 
     /** Flood inputs: liquid totals on the day, heaviest hours, 7 antecedent observed days, alerts, gauge. */
@@ -136,6 +182,10 @@ class StormV2VectorsTest {
         FloodCase("flash flood warning at night", 0.0, alertEvents = listOf("Flash Flood Warning")),
         FloodCase("frozen week sheds the rain", 18.0, 5.0, weekMm = listOf(2.0, 1.0, 3.0, 0.0, 2.0, 1.0, 2.0), coldWeek = true),
         FloodCase("river climbing past a metre", 8.0, 2.0, weekMm = listOf(12.0, 10.0, 14.0, 8.0, 10.0, 12.0, 9.0), riverChange6hM = 0.9),
+        // modelVersion 8: products match longest name first, so the coastal rows are reachable.
+        FloodCase("coastal flood warning floors at its own 70", 5.0, 1.0, alertEvents = listOf("Coastal Flood Warning")),
+        FloodCase("coastal flood advisory floors at its own 35", 5.0, 1.0, alertEvents = listOf("Coastal Flood Advisory")),
+        FloodCase("hydrologic outlook alone stays low", 0.0, alertEvents = listOf("Hydrologic Outlook")),
     )
 
     /** Outage scenarios: the wind-only ceiling and the bare-season trim (owner tuning request). */
@@ -162,20 +212,34 @@ class StormV2VectorsTest {
         OutageCase("bare wind-and-rain advisory day stays elevated", "2026-12-25", 72.4,
             rainMm = 76.2, alertEvents = listOf("Wind Advisory")),
         // The exemption: the same day under a High Wind Warning (damaging-wind product, floor
-        // 60) is a real storm and earns HIGH+ again.
+        // 60) is a real storm and earns HIGH again.
         OutageCase("same wind under a warning is not capped", "2026-12-25", 72.4,
             rainMm = 76.2, alertEvents = listOf("High Wind Warning")),
+        // Portsmouth 2026-12-28 (owner, second call: "Very high should be reserved for like, a
+        // category 4 hurricane or record-breaking ice storm"): the bare-season 56 mph nor'easter
+        // with rain and a High Wind WATCH stops at HIGH — wind alone, however loud.
+        OutageCase("bare 56 mph nor'easter stops at high", "2026-12-28", 90.1, windKph = 49.9,
+            rainMm = 94.7, alertEvents = listOf("High Wind Watch")),
+        // And the red end of the spectrum stays reachable: hurricane-force wind under a
+        // Hurricane Warning (floor 85) is exactly what VERY_HIGH means.
+        OutageCase("hurricane warning keeps its red", "2027-09-15", 160.9, alertEvents = listOf("Hurricane Warning")),
+        // modelVersion 8 (2026-12-28 review): a 20% thunder chance (score 5) is not a physical
+        // wire-carrier — the Portsmouth nor'easter stays at HIGH (it read 85 VERY_HIGH).
+        OutageCase("a 20% thunder chance does not unlock red", "2026-12-28", 90.1, windKph = 49.9,
+            rainMm = 94.7, thunder = 20, alertEvents = listOf("High Wind Watch")),
+        // ...nor does two inches of snow (score 2.5) unlock HIGH through the bare season.
+        OutageCase("two inches of snow does not unlock high", "2026-12-26", 80.5, windKph = 40.0,
+            rainMm = 50.8, snowMm = 50.8),
     )
 
     @Test
     fun verifyAgainstTheCommittedVectors() {
         if (System.getProperty("samw.genVectors") == "true") return // same run wrote them
         val file = java.io.File("../docs/models/storm-v2-vectors.json")
-        if (!file.exists()) {
-            println("storm-v2-vectors.json absent: run with -Psamw.genVectors=true")
-            return
-        }
+        // A missing file is a broken contract, not a pass: the web suite reads the same file.
+        assertTrue(file.exists(), "docs/models/storm-v2-vectors.json is missing: regenerate with -Psamw.genVectors=true")
         val root = Json.parseToJsonElement(file.readText()).jsonObject
+        assertEquals(MODEL_VERSION, root["modelVersion"]!!.jsonPrimitive.content, "modelVersion changed: regenerate the vectors")
         val cases = root["closures"]!!.jsonArray
         assertEquals(scenarios.size, cases.size, "scenario set changed: regenerate the vectors")
         for ((scenario, element) in scenarios.zip(cases)) {
@@ -202,8 +266,8 @@ class StormV2VectorsTest {
     fun generateWhenAsked() {
         if (System.getProperty("samw.genVectors") != "true") return
         val root = buildJsonObject {
-            put("modelVersion", "5")
-            put("comment", "Golden inputs/outputs for closures + drive-ability + flood risk + outage risk (issue #26, the flood chip, and the 2026-12-25 \"too sensitive again\" recalibration). " +
+            put("modelVersion", MODEL_VERSION)
+            put("comment", "Golden inputs/outputs for closures + drive-ability + flood risk + outage risk (issue #26, the flood chip, and the 2026-12-25 + 2026-12-27 recalibrations + the 2026-12-28 wind-out-of-closures rule + the 2026-12-28 review fixes: one morning's window for closures, the evening-seeded drive day, the outage carrier minimums, longest-name flood products; modelVersion 9: EARLY_END only after snow or ice that actually fell). " +
                 "core StormV2VectorsTest and web/test/storm-v2.test.mjs both assert against this " +
                 "file; regenerate deliberately with -Psamw.genVectors=true.")
             putJsonArray("closures") {
@@ -311,9 +375,14 @@ class StormV2VectorsTest {
                 DailyForecast(LocalDate.parse(s.dayDate).plusDays(1), "adj", null, null,
                     WeatherCondition.OVERCAST, true, null, 80, snowMm = it * 10.0)
             },
-            s.outage?.let { OutageRisk(it, 50, emptyList()) }, morning, zone,
+            s.outage?.let { lvl ->
+                OutageRisk(lvl, 50, s.outageKinds.map { app.northvane.core.model.OutageFactor(app.northvane.core.model.OutageFactor.Kind.valueOf(it)) })
+            }, morning, zone,
         )
         val report = DriveAbility.report(LocalDate.parse(s.dayDate), hours, zone)
+        // What the apps draw for the day (modelVersion 8): only the day's hours, the ledger
+        // seeded from 18:00 the evening before.
+        val day = DriveAbility.forDay(LocalDate.parse(s.dayDate), hours, zone)
         return buildJsonObject {
             put("school", riskJson(school))
             put("stores", riskJson(stores))
@@ -321,6 +390,14 @@ class StormV2VectorsTest {
                 putJsonArray("levels") { report.hours.forEach { add(JsonPrimitive(it.level.ordinal)) } }
                 putJsonArray("windows") {
                     report.windows.forEach {
+                        add(buildJsonObject { put("name", it.name.name); put("level", it.level.ordinal) })
+                    }
+                }
+            })
+            put("driveDay", buildJsonObject {
+                putJsonArray("levels") { day?.hours?.forEach { add(JsonPrimitive(it.level.ordinal)) } }
+                putJsonArray("windows") {
+                    day?.windows?.forEach {
                         add(buildJsonObject { put("name", it.name.name); put("level", it.level.ordinal) })
                     }
                 }
@@ -364,6 +441,7 @@ class StormV2VectorsTest {
             put("frost", if (rime == null) JsonNull else JsonPrimitive(rime))
             putJsonArray("adjacentSnowCm") { neighbours.forEach { add(JsonPrimitive(it)) } }
             put("outage", if (grid == null) JsonNull else JsonPrimitive(grid))
+            putJsonArray("outageKinds") { outageKinds.forEach { add(JsonPrimitive(it)) } }
         }
     }
 

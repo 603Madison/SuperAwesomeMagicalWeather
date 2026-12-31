@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -130,12 +131,27 @@ fun AlertsScreen(
                         onOpenSettings = onOpenSettings,
                     )
                 }
+                val unchecked = snapshot?.alertsUnchecked(kotlin.time.Clock.System.now()) == true
+                if (snapshot != null && unchecked) {
+                    item(key = "check-failed") {
+                        AlertsCheckFailed(snapshot.sectionTimes[app.northvane.core.model.Section.ALERTS], hasKnown = snapshot.alerts.isNotEmpty(), time = time)
+                    }
+                } else if (snapshot != null && snapshot.alertsViaBackup) {
+                    item(key = "backup") {
+                        InfoCard(
+                            "weather.gov's alert service isn't answering, so these come from the Iowa Environmental Mesonet's copy of the " +
+                                "National Weather Service's alerts: warnings, watches and advisories, without their full text.",
+                        )
+                    }
+                }
                 when {
                     snapshot == null -> item { InfoCard("Loading alerts…") }
                     !snapshot.alertsAvailable -> item {
                         InfoCard("Weather alerts come from the National Weather Service and are available for the US and its territories.")
                     }
-                    snapshot.alerts.isEmpty() -> item { NoAlerts(snapshot.placeName ?: state.selected?.name) }
+                    // A failed check is never "no alerts": the card above says so instead.
+                    snapshot.alerts.isEmpty() && unchecked -> Unit
+                    snapshot.alerts.isEmpty() -> item { NoAlerts(state.selected?.displayName ?: snapshot.placeName) }
                     else -> {
                         val canExplain = state.settings.aiEnabled && state.settings.aiAlerts && state.settings.aiModel.isNotBlank()
                         timeline?.let { t ->
@@ -301,6 +317,36 @@ private fun NoAlerts(place: String?) {
                     "The National Weather Service has no watches, warnings or advisories" + (place?.let { " for $it" } ?: "") + ".",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Alerts couldn't be checked: weather.gov and the backup both failed. Says
+ * so plainly, with when they were last checked, so a quiet list is never
+ * read as an all-clear in the middle of a storm.
+ */
+@Composable
+private fun AlertsCheckFailed(lastChecked: app.northvane.core.time.Instant?, hasKnown: Boolean, time: TimeFormat) {
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text("Couldn't check alerts", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+                Text(
+                    "The app couldn't reach the National Weather Service's alerts (it may be down, or this device offline), so there may be alerts it can't see. " +
+                        (if (hasKnown) "These are the ones it last knew about" + (lastChecked?.let { ", checked ${time.smart(it)}" } ?: "") + ". "
+                        else lastChecked?.let { "Last checked ${time.smart(it)}. " } ?: "") +
+                        "Check weather.gov, or local radio or TV, until it's back. Pull down to try again.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
                 )
             }
         }

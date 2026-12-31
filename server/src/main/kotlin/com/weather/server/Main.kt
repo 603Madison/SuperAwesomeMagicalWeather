@@ -49,6 +49,11 @@ private fun serve(config: ServerConfig) {
         config.weewxUrl?.let { "station at $it (auth ${config.weewxAuth}, max age ${config.weewxMaxAgeMin} min, label \"${config.weewxName}\")" }
             ?: "not configured",
     )
+    if (config.weewxUrl != null && (config.weewxLat == null || config.weewxLon == null)) {
+        log.warn("SAMW_WEEWX_URL is set but SAMW_WEEWX_LAT/SAMW_WEEWX_LON are not: the station won't be used until its location is set")
+    } else if (config.weewxUrl != null) {
+        log.info("WeeWX station serves places within {} km of {},{}", config.weewxRadiusKm, config.weewxLat, config.weewxLon)
+    }
     // Background services ride the application scope: one daemon coroutine, cancelled at shutdown,
     // exactly how the container's own lifecycle bounds them.
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

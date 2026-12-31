@@ -34,7 +34,8 @@ fun Route.healthRoutes(services: Services) {
                     owm = services.config.owmKey != null,
                     airnow = services.config.airNowKey != null,
                     pollen = services.config.pollenKey != null,
-                    weewx = services.config.weewxUrl != null,
+                    // A station without a location is never used (CurrentRoutes.weewxCovers).
+                    weewx = services.config.weewxUrl != null && services.config.weewxLat != null && services.config.weewxLon != null,
                 ),
             ),
         )

@@ -1,0 +1,1 @@
+The web app's storm card gained a live outage row, a forecast-vs-actual recap that lingers a day after each storm, and gusts no longer feed closure calls. Mini is unchanged.
