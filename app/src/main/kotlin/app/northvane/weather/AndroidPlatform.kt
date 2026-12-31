@@ -47,7 +47,7 @@ class AndroidPlatform(private val app: Application, settings: () -> SettingsRepo
     override val alertScheduler = AndroidAlertScheduler(app, settings)
 
     override fun placeSearch(owm: OwmClient, secrets: SecretStore, settings: SettingsRepository): PlaceSearch =
-        AndroidPlaceSearch(app, owm, secrets, settings)
+        AndroidPlaceSearch(app, http, owm, secrets, settings)
 
     override fun pollenRestriction() = AppSignature.restriction(app)
     override fun signingSha1() = AppSignature.displaySha1(app)

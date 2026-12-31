@@ -4,8 +4,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import app.northvane.core.json.NorthvaneJson
 import app.northvane.core.model.GeoPoint
-import app.northvane.core.net.Request
-import app.northvane.core.net.fetch
+import app.northvane.core.owm.OpenMeteoPlaces
 import app.northvane.core.owm.OwmClient
 import app.northvane.core.owm.PlaceResult
 import app.northvane.weather.DeviceLocation
@@ -25,12 +24,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.serializer
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.doubleOrNull
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import java.io.File
 import java.nio.file.Files
@@ -223,11 +216,12 @@ object DesktopNotifications : Notifications {
  * geocoder when the user has a key for it.
  */
 class DesktopPlaceSearch(
-    private val http: OkHttpClient,
+    http: OkHttpClient,
     private val owm: OwmClient,
     private val secrets: SecretStore,
     private val settings: SettingsRepository,
 ) : PlaceSearch {
+    private val openMeteo = OpenMeteoPlaces(http)
     private val coordinates = Regex("""^\s*(-?\d{1,2}(?:\.\d+)?)\s*[, ]\s*(-?\d{1,3}(?:\.\d+)?)\s*$""")
 
     override suspend fun search(query: String): List<PlaceResult> {
@@ -241,34 +235,10 @@ class DesktopPlaceSearch(
                 return listOf(PlaceResult("${t(lat)}, ${t(lon)}", lat, lon))
             }
         }
-        val found = runCatching { openMeteo(q) }.getOrDefault(emptyList())
+        val found = runCatching { openMeteo.search(q, Locale.getDefault().language) }.getOrDefault(emptyList())
         if (found.isNotEmpty()) return found
         val key = if (settings.settings.first().owmEnabled) secrets.get(SecretStore.OWM_API_KEY) else null
         return if (key != null) runCatching { owm.geocode(q, key) }.getOrDefault(emptyList()) else emptyList()
-    }
-
-    private suspend fun openMeteo(q: String): List<PlaceResult> {
-        val url = "https://geocoding-api.open-meteo.com/v1/search".toHttpUrl().newBuilder()
-            .addQueryParameter("name", q)
-            .addQueryParameter("count", "10")
-            .addQueryParameter("language", Locale.getDefault().language.ifBlank { "en" })
-            .addQueryParameter("format", "json")
-            .build()
-        val response = http.fetch(Request.Builder().url(url.toString()).build(), maxBytes = 256L * 1024)
-        if (response.code !in 200..299) return emptyList()
-        val results = ((NorthvaneJson.parseToJsonElement(response.body) as? JsonObject)?.get("results") as? JsonArray).orEmpty()
-        fun JsonObject.text(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
-        fun JsonObject.number(key: String) = (this[key] as? JsonPrimitive)?.doubleOrNull
-        return results.mapNotNull { it as? JsonObject }.mapNotNull { o ->
-            val lat = o.number("latitude")?.takeIf { it in -90.0..90.0 } ?: return@mapNotNull null
-            val lon = o.number("longitude")?.takeIf { it in -180.0..180.0 } ?: return@mapNotNull null
-            val name = o.text("name") ?: return@mapNotNull null
-            val region = listOfNotNull(o.text("admin1"), o.text("country_code")).joinToString(", ")
-            Triple(PlaceResult(listOf(name, region).filter { it.isNotBlank() }.joinToString(", "), lat, lon), region, o.text("country_code"))
-        }
-            // NWS and Environment Canada cover the US and Canada best: list those first.
-            .sortedBy { if (it.third == "US" || it.third == "CA") 0 else 1 }
-            .map { it.first }
     }
 
     /** Open-Meteo has no reverse geocoding; EPA's UV forecast is skipped without a ZIP code. */

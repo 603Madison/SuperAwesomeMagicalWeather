@@ -599,7 +599,7 @@ private fun AboutPage(onBack: () -> Unit) {
                     "name and weather text go to the AI provider you choose (Claude or your own server), and nothing else. Map tiles " +
                     "come from OpenFreeMap; radar and satellite imagery from NOAA and the Iowa Environmental Mesonet. The aurora forecast " +
                     "is downloaded from NOAA's Space Weather Prediction Center without sending your location. Place search uses " +
-                    "your device's built-in geocoder.",
+                    "your device's built-in geocoder. If your phone doesn't have one, what you type goes to Open-Meteo.",
             )
             Text(
                 "Map data © OpenStreetMap contributors, © OpenMapTiles. Weather data: NOAA / National Weather Service; Environment and " +
